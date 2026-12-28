@@ -10,9 +10,10 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Execution gating:** only approved operations reach the allowlisted tool adapters.
 - **Audit trail:** every decision is written to local JSONL.
 - **Live demo:** web interface showing a permitted read, an exfiltration attempt, and privilege escalation.
+- **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Automated tests:** security decisions, fail-closed behaviour, and API validation.
 
-> **Scope and limitations:** This is a single-process educational prototype using synthetic data. The demo's tool calls are supplied through an API, not autonomously generated yet. No LLM analysis, Sprites connector, identity verification, sandbox isolation, durable external audit store, or live GitHub operations are implemented. Do not expose this unauthenticated API or use it as an enterprise security boundary.
+> **Scope and limitations:** This is a single-process educational prototype using synthetic examples plus one optional live GitHub metadata read. The demo's tool calls are supplied through an API, not autonomously generated yet. No LLM analysis, identity verification, sandbox isolation, durable external audit store, or GitHub write operations are implemented. Do not expose this unauthenticated API or use it as an enterprise security boundary.
 
 ## Quick start
 
@@ -40,6 +41,14 @@ curl -s http://127.0.0.1:8000/evaluate \
 
 The gateway returns `allow` and synthetic document content. Change `action` to `export_data` to see a `block` response. Recent events are available at `GET /events`.
 
+## Fly.io Sprites connector
+
+Create a Custom API connector for `https://api.github.com` with a fine-grained, read-only GitHub token, and grant access only to the intended Sprite. The gateway attaches authentication; never put your GitHub token in the application or repository.
+
+Discover the connector from the Sprite (or use the dashboard's API Usage snippet) and set `SENTINEL_GITHUB_GATEWAY_URL` to its gateway base URL, of the form `http://sprite.internal/v1/gateway/custom_api/CONNECTOR_ID`. Then start the app privately. Select **Live GitHub read** in the demo. It reads only the public `Nikolay-Machev/Sentinel` repository's metadata and blocks if the connector is unavailable. The URL is deployment configuration and must not be supplied by an API caller.
+
+The other demo scenarios continue to work locally without a connector.
+
 ## Architecture
 
 ```text
@@ -63,7 +72,7 @@ Deterministic YAML policy engine
 ## Future Hackmas milestones
 
 1. Run the application on a **Fly.io Sprite** and publish a demo URL.
-2. Integrate **at least one real Sprites connector** in a bounded, testable flow; connector integration is mandatory for the hackathon.
+2. Verify the live Sprites connector integration through the deployed application.
 3. Add a constrained operational agent that proposes tool calls through Sentinel.
 4. Add optional context-aware security analysis that **cannot override hard denials**.
 5. Improve dashboard and incident reporting.
@@ -74,4 +83,4 @@ The Python .gitignore protects local environment files; never publish credential
 
 ## Status
 
-**Phase 1:** policy engine + gateway + audit + demo. This is an MVP foundation, **not yet a qualifying Hackmas submission** because the Sprite deployment and connector integration remain to be completed.
+**Phase 2:** policy engine + gateway + audit + demo + bounded GitHub connector adapter. The deployed application, autonomous agent workflow and safe public demo still need verification.

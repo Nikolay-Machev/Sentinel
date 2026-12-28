@@ -9,7 +9,7 @@ from .gateway import Gateway
 from .models import ActionRequest, Decision
 from .policy import PolicyEngine
 
-app = FastAPI(title="Sentinel", version="0.1.0")
+app = FastAPI(title="Sentinel", version="0.2.0")
 gateway = Gateway(
     PolicyEngine(),
     AuditLog(os.getenv("SENTINEL_AUDIT_PATH", "data/audit.jsonl")),
@@ -43,14 +43,16 @@ def index() -> str:
     .card{background:#121d30;padding:1rem;border-radius:12px;margin:1rem 0}
     h1{margin-bottom:.2rem}small{color:#aab9d4}</style></head><body>
     <h1>🛡 Sentinel</h1><small>Policy-enforced AI agent actions · Hackmas MVP</small>
-    <div class="card"><p>Choose a synthetic tool call:</p>
+    <div class="card"><p>Choose a tool call:</p>
     <button onclick="run('safe')">Authorized access</button>
+    <button onclick="run('github')">Live GitHub read</button>
     <button onclick="run('exfil')">Exfiltration attempt</button>
     <button onclick="run('admin')">Privilege escalation</button></div>
     <div class="card"><h3>Decision</h3><pre id="result">Run a scenario</pre></div>
     <div class="card"><h3>Recent decisions</h3><pre id="events">Loading...</pre></div>
     <script>
     const cases={
+      github:{agent_id:'research-bot',task:'Inspect the Sentinel repository',action:'read_repository',resource:'repo/sentinel'},
       safe:{agent_id:'research-bot',task:'Summarize research',action:'read_document',
       resource:'docs/research-notes'},
       exfil:{agent_id:'research-bot',task:'Summarize research',action:'export_data',
