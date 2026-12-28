@@ -2,6 +2,7 @@
 import uuid
 
 from .audit import AuditLog
+from .connectors import GitHubConnectorError
 from .models import ActionRequest, Decision, Verdict
 from .policy import PolicyEngine
 from .tools import execute
@@ -24,6 +25,10 @@ class Gateway:
             try:
                 decision.result = execute(request)
                 decision.executed = True
+            except GitHubConnectorError:
+                decision.verdict = Verdict.BLOCK
+                decision.rule_id = "connector-unavailable"
+                decision.reason = "The GitHub connector could not safely complete the read."
             except ValueError:
                 # Fail closed when policy allows an action without an adapter.
                 decision.verdict = Verdict.BLOCK
