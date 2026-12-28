@@ -21,6 +21,7 @@ rules:
       agent_id: research-bot
       action: read_document
       resource: [docs/project-overview, docs/research-notes]
+      destination: ""
 
   - id: allow-demo-issues
     verdict: allow
@@ -29,6 +30,7 @@ rules:
       agent_id: research-bot
       action: list_issues
       resource: repo/demo
+      destination: ""
 
   - id: allow-sentinel-repository-read
     verdict: allow

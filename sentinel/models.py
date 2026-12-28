@@ -28,6 +28,9 @@ class Decision(BaseModel):
     executed: bool = False
     mode: Literal["enforced", "simulation"] = "enforced"
     result: dict[str, Any] | None = None
+    profile_id: str | None = None
+    base_rule_id: str | None = None
+    profile: dict[str, Any] | None = None
 
 
 class Event(BaseModel):

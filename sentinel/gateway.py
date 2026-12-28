@@ -5,11 +5,12 @@ from .audit import AuditLog
 from .connectors import GitHubConnectorError
 from .models import ActionRequest, Decision, Verdict
 from .policy import PolicyEngine
+from .profiles import ProfilePolicy
 from .tools import execute
 
 
 class Gateway:
-    def __init__(self, policy: PolicyEngine, audit: AuditLog):
+    def __init__(self, policy: PolicyEngine | ProfilePolicy, audit: AuditLog):
         self.policy = policy
         self.audit = audit
 
@@ -20,6 +21,9 @@ class Gateway:
             verdict=evaluated.verdict,
             rule_id=evaluated.rule_id,
             reason=evaluated.reason,
+            profile_id=evaluated.profile_id,
+            base_rule_id=evaluated.base_rule_id,
+            profile=evaluated.profile,
         )
 
     def preview(self, request: ActionRequest) -> Decision:
