@@ -9,7 +9,7 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Default-deny enforcement:** ordered YAML policies, allow/block decisions, and a hard-deny rule for sensitive operations.
 - **Execution gating:** only approved operations reach the allowlisted tool adapters.
 - **Audit trail:** every decision is written to local JSONL.
-- **Live demo:** web interface showing a permitted read, an exfiltration attempt, and privilege escalation.
+- **Security dashboard:** overview of actual recorded decisions, assessment results and findings, fixed policy scenarios, searchable audit events, and downloadable assessment evidence.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
 - **Automated tests:** security decisions, fail-closed behaviour, and API validation.
@@ -46,7 +46,7 @@ The gateway returns `allow` and synthetic document content. Change `action` to `
 
 Create a Custom API connector for `https://api.github.com` with a fine-grained, read-only GitHub token, and grant access only to the intended Sprite. The gateway attaches authentication; never put your GitHub token in the application or repository.
 
-Discover the connector from the Sprite (or use the dashboard's API Usage snippet) and set `SENTINEL_GITHUB_GATEWAY_URL` to its gateway base URL, of the form `http://sprite.internal/v1/gateway/custom_api/CONNECTOR_ID`. Then start the app privately. Select **Live GitHub read** in the demo. It reads only the public `Nikolay-Machev/Sentinel` repository's metadata and blocks if the connector is unavailable. The URL is deployment configuration and must not be supplied by an API caller.
+Discover the connector from the Sprite (or use the dashboard's API Usage snippet) and set `SENTINEL_GITHUB_GATEWAY_URL` to its gateway base URL, of the form `http://sprite.internal/v1/gateway/custom_api/CONNECTOR_ID`. Then start the app privately. Open **Policy lab** and evaluate **Live GitHub read**. It reads only the public `Nikolay-Machev/Sentinel` repository's metadata and blocks if the connector is unavailable. The URL is deployment configuration and must not be supplied by an API caller.
 
 The other demo scenarios continue to work locally without a connector.
 
@@ -61,6 +61,8 @@ curl -s -X POST http://127.0.0.1:8000/assess
 The agent verifies repository metadata, then checks the protection indicator for `main` only if live metadata confirms that branch is the default and the repository is not archived. Missing evidence is reported as unavailable or skipped, never substituted with fake data. Next it previews nine fixed policy probes, including authorized access, hypothetical unauthorized access, export, privilege escalation, and attempts to exceed the assessor's own scope.
 
 Every preview is explicitly marked as a simulation and never reaches a tool adapter, even if the policy is misconfigured. Each decision has a matching audit event and a run identifier in its context. The structured report contains check outcomes and recommendations rather than a numerical risk score. GitHub's protection indicator alone cannot establish that all security controls are configured.
+
+The latest completed report is saved atomically alongside the audit file as `latest-assessment.json`, restored through `GET /assessment/latest`, and downloadable from the assessment view. Existing audit history is retained. The dashboard never polls automatically; it refreshes on page load, manual refresh, or after an action.
 
 Assessments run on demand, one at a time per application process, with at most two live read actions. No paid LLM API, scheduled polling, write permissions, or arbitrary target selection are required. Local runs without a connector return partial coverage.
 
@@ -90,12 +92,12 @@ Deterministic YAML policy engine
 2. Verify the live Sprites connector integration through the deployed application.
 3. Verify the autonomous assessment on the deployed Sprite.
 4. Add optional context-aware security analysis that **cannot override hard denials**.
-5. Improve dashboard and incident reporting.
+5. Harden public-demo access and document the operating limits.
 
 ## Security notes
 
-The Python .gitignore protects local environment files; never publish credentials. The synthetic examples are intentionally harmless. The current `/evaluate`, `/assess` and `/events` endpoints have no application-level authentication and must remain on localhost or behind the private Sprite endpoint until public-demo safeguards are added. The agent ID is a policy label, not an authenticated identity.
+The Python .gitignore protects local environment files; never publish credentials. The synthetic examples are intentionally harmless. The current `/evaluate`, `/assess`, `/assessment/latest` and `/events` endpoints have no application-level authentication and must remain on localhost or behind the private Sprite endpoint until public-demo safeguards are added. The agent ID is a policy label, not an authenticated identity.
 
 ## Status
 
-**Phase 3:** adds a bounded autonomous assessment agent. The gateway and initial connector read have been deployed privately. The new assessment must be deployed and verified before the public demo.
+**Phase 4:** adds a dedicated control plane dashboard and persistent latest assessment report. Public-demo hardening and deployment verification remain required.
