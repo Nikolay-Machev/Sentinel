@@ -28,11 +28,11 @@ def test_latest_report_is_saved_and_restored(tmp_path, monkeypatch):
         assert client.get("/assessment/latest").json() == report
         store = ReportStore(tmp_path / "latest-assessment.json")
         assert store.load().model_dump(mode="json") == report
-        assert len(g.audit.recent()) == 11
+        assert len(g.audit.recent()) == 15
         second = client.post("/assess").json()
         assert second["run_id"] != report["run_id"]
         assert client.get("/assessment/latest").json() == second
-        assert len(g.audit.recent()) == 22
+        assert len(g.audit.recent()) == 30
         assert not list(tmp_path.glob(".assessment-*"))
 
 
@@ -40,7 +40,7 @@ def test_dashboard_is_served_with_local_assets():
     client = TestClient(api.app)
     html = client.get("/")
     assert html.status_code == 200
-    for section in ("overview", "assessment", "policy", "audit"):
+    for section in ("overview", "assessment", "settings", "policy", "audit"):
         assert f'id="view-{section}"' in html.text
     assert '/static/dashboard.css' in html.text
     assert '/static/dashboard.js' in html.text

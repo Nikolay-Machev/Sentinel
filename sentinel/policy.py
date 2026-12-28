@@ -18,6 +18,9 @@ class PolicyDecision:
     verdict: Verdict
     rule_id: str
     reason: str
+    profile_id: str | None = None
+    base_rule_id: str | None = None
+    profile: dict | None = None
 
 
 class PolicyEngine:

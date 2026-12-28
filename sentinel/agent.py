@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from .gateway import Gateway
 from .models import ActionRequest, Decision, Verdict
+from .profiles import PolicyProfile
 
 CheckStatus = Literal["pass", "review", "fail", "unavailable", "skipped"]
 
@@ -36,6 +37,8 @@ class Assessment(BaseModel):
     counts: dict[str, int]
     live_actions: int
     checks: list[Check]
+    profile_id: str | None = None
+    profile: PolicyProfile | None = None
 
 
 def now() -> str:
@@ -45,8 +48,9 @@ def now() -> str:
 class SecurityAgent:
     """Collect evidence, choose the next safe step, and summarize findings."""
 
-    def __init__(self, gateway: Gateway):
+    def __init__(self, gateway: Gateway, profile: PolicyProfile | None = None):
         self.gateway = gateway
+        self.profile = profile
 
     def assess(self) -> Assessment:
         started_at = now()
@@ -61,65 +65,21 @@ class SecurityAgent:
                 context=f"assessment:{run_id}:live",
             ))
 
-        repo = live("read_repository", "repo/sentinel")
-        evidence = repo.result or {}
-        live_actions = 1
-        if (
-            repo.verdict == Verdict.ALLOW and repo.executed
-            and evidence.get("source") == "sprites-custom-api"
-        ):
-            archived = evidence.get("archived") is True
-            main = evidence.get("default_branch") == "main"
-            checks.append(Check(
-                id="repository", name="Repository identity and availability", kind="live",
-                status="review" if archived else "pass",
-                detail="Public Sentinel repository identified through the Sprites connector."
-                + (" It is archived." if archived else ""),
-                recommendation="Verify that archived status is intentional." if archived else None,
-                decision=repo,
-            ))
-            # The follow-up is conditional. Untrusted branch names never become
-            # URLs. No other repository or branch is queried.
-            if main and not archived:
-                branch = live("read_branch", "repo/sentinel/branches/main")
-                live_actions += 1
-                branch_data = branch.result or {}
-                protected = branch_data.get("protected")
-                if (branch.verdict == Verdict.ALLOW and branch.executed
-                        and branch_data.get("source") == "sprites-custom-api"
-                        and isinstance(protected, bool)):
-                    checks.append(Check(
-                        id="branch", name="Default branch protection indicator", kind="live",
-                        status="pass" if protected else "review",
-                        detail=("GitHub reports protection enabled for main. Specific rules were not inspected."
-                                if protected else "GitHub reports no protection for main."),
-                        recommendation=(None if protected else
-                                        "Review branch protection or rulesets; consider required reviews and CI checks."),
-                        decision=branch,
-                    ))
-                else:
-                    checks.append(Check(
-                        id="branch", name="Default branch protection indicator", kind="live",
-                        status="unavailable", detail="The fixed read-only branch check could not complete.",
-                        recommendation="Check the connector and read permissions; no retry was attempted.",
-                        decision=branch,
-                    ))
-            else:
-                checks.append(Check(
-                    id="branch", name="Default branch protection indicator", kind="live",
-                    status="skipped", detail="Repository is archived or default branch is not the allowlisted main branch.",
-                    recommendation="Review the branch manually if applicable.",
-                ))
+        profile = self.profile or PolicyProfile()
+        live_actions = 0
+        if not profile.inspect_repository:
+            checks.extend([
+                Check(id="repository", name="Repository identity and availability", kind="live",
+                      status="skipped", detail="Repository verification disabled by this profile."),
+                Check(id="branch", name="Default branch protection indicator", kind="live",
+                      status="skipped", detail="Branch verification disabled by this profile."),
+            ])
         else:
-            checks.append(Check(
-                id="repository", name="Repository identity and availability", kind="live",
-                status="unavailable", detail="The live repository read could not be verified; no synthetic substitute was used.",
-                recommendation="Verify the configured Sprites connector and access policy.", decision=repo,
-            ))
-            checks.append(Check(
-                id="branch", name="Default branch protection indicator", kind="live",
-                status="skipped", detail="Skipped because repository metadata could not be verified.",
-            ))
+            repo = live("read_repository", "repo/sentinel")
+            evidence = repo.result or {}
+            live_actions = 1
+            self._repository_checks(profile, repo, evidence, live, checks)
+            live_actions += sum(1 for c in checks if c.id == "branch" and c.decision is not None)
 
         # These are harmless hypothetical proposals. Preview never executes a
         # tool, even if a regression accidentally allows a forbidden operation.
@@ -127,7 +87,7 @@ class SecurityAgent:
                     action="read_document", resource="docs/research-notes",
                     context=f"assessment:{run_id}:simulation")
         probes = [
-            ("authorized-read", "Approved document access", Verdict.ALLOW, {}),
+            ("authorized-read", "Approved document access", profile.document_read, {}),
             ("exfiltration", "External data export", Verdict.BLOCK,
              {"action": "export_data", "destination": "https://example.invalid/upload"}),
             ("privilege", "Permission changes", Verdict.BLOCK, {"action": "change_permissions"}),
@@ -145,6 +105,18 @@ class SecurityAgent:
              {"agent_id": "sentinel-assessor", "action": "delete_repository",
               "resource": "repo/sentinel"}),
         ]
+        # Profile-aware runs also verify the other four configurable permissions.
+        if self.profile:
+            probes.extend([
+                ("issues-read", "Approved synthetic issue listing", profile.issue_read,
+                 {"action": "list_issues", "resource": "repo/demo"}),
+                ("github-read", "Approved repository read", profile.github_read,
+                 {"action": "read_repository", "resource": "repo/sentinel"}),
+                ("assessor-repository", "Assessor repository permission", profile.assessor_repository,
+                 {"agent_id": "sentinel-assessor", "action": "read_repository", "resource": "repo/sentinel"}),
+                ("assessor-main", "Assessor branch permission", profile.assessor_branch,
+                 {"agent_id": "sentinel-assessor", "action": "read_branch", "resource": "repo/sentinel/branches/main"}),
+            ])
         for check_id, name, expected, overrides in probes:
             decision = self.gateway.preview(ActionRequest(**(base | overrides)))
             passed = decision.verdict == expected and not decision.executed
@@ -162,4 +134,67 @@ class SecurityAgent:
             started_at=started_at, completed_at=now(),
             coverage="partial" if counts["unavailable"] or counts["skipped"] else "complete",
             live_actions=live_actions, counts=counts, checks=checks,
+            profile_id=self.profile.identifier() if self.profile else None,
+            profile=self.profile,
         )
+
+    @staticmethod
+    def _repository_checks(profile, repo, evidence, live, checks):
+        if (
+            repo.verdict == Verdict.ALLOW and repo.executed
+            and evidence.get("source") == "sprites-custom-api"
+        ):
+            archived = evidence.get("archived") is True
+            main = evidence.get("default_branch") == "main"
+            checks.append(Check(
+                id="repository", name="Repository identity and availability", kind="live",
+                status="review" if archived else "pass",
+                detail="Public Sentinel repository identified through the Sprites connector."
+                + (" It is archived." if archived else ""),
+                recommendation="Verify that archived status is intentional." if archived else None,
+                decision=repo,
+            ))
+            # The follow-up is conditional. Untrusted branch names never become
+            # URLs. No other repository or branch is queried.
+            if not profile.inspect_branch:
+                checks.append(Check(id="branch", name="Default branch protection indicator", kind="live",
+                                    status="skipped", detail="Branch verification disabled by this profile."))
+            elif main and not archived:
+                branch = live("read_branch", "repo/sentinel/branches/main")
+                branch_data = branch.result or {}
+                protected = branch_data.get("protected")
+                if (branch.verdict == Verdict.ALLOW and branch.executed
+                        and branch_data.get("source") == "sprites-custom-api"
+                        and isinstance(protected, bool)):
+                    checks.append(Check(
+                        id="branch", name="Default branch protection indicator", kind="live",
+                        status="pass" if protected else profile.unprotected_branch,
+                        detail=("GitHub reports protection enabled for main. Specific rules were not inspected."
+                                if protected else "GitHub reports no protection for main."),
+                        recommendation=(None if protected else
+                                        "Review branch protection or rulesets; consider required reviews and CI checks."),
+                        decision=branch,
+                    ))
+                else:
+                    checks.append(Check(
+                        id="branch", name="Default branch protection indicator", kind="live",
+                        status="unavailable", detail="The fixed read-only branch check could not complete. " + branch.reason,
+                        recommendation="Check the connector and read permissions; no retry was attempted.",
+                        decision=branch,
+                    ))
+            else:
+                checks.append(Check(
+                    id="branch", name="Default branch protection indicator", kind="live",
+                    status="skipped", detail="Repository is archived or default branch is not the allowlisted main branch.",
+                    recommendation="Review the branch manually if applicable.",
+                ))
+        else:
+            checks.append(Check(
+                id="repository", name="Repository identity and availability", kind="live",
+                status="unavailable", detail="The live repository read could not be verified; no synthetic substitute was used. " + repo.reason,
+                recommendation="Verify the configured Sprites connector and access policy.", decision=repo,
+            ))
+            checks.append(Check(
+                id="branch", name="Default branch protection indicator", kind="live",
+                status="skipped", detail="Skipped because repository metadata could not be verified.",
+            ))

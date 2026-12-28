@@ -5,18 +5,95 @@ const state = {report: null, events: [], busy: false, refreshing: false, eventsL
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
-  policy: ["POLICY ENFORCEMENT", "Policy lab", "Evaluate fixed tool-call scenarios against Sentinel's current policy."],
+  settings: ["POLICY CONFIGURATION", "Verification & decision settings", "Customize the assessment criteria and restrict existing read permissions."],
+  policy: ["POLICY ENFORCEMENT", "Policy lab", "Evaluate fixed or custom tool-call scenarios using your configuration."],
   audit: ["ACTIVITY", "Audit log", "Review recorded decisions and distinguish simulations from enforced actions."]
 };
 const colors = {allow:"#42d8ab",block:"#fc7787",review:"#eab96c",other:"#8191ad"};
 const tones = {allow:"good",block:"bad",review:"warn",pass:"good",fail:"bad",unavailable:"warn",skipped:"neutral",simulation:"info",enforced:"neutral"};
 const labels = {pass:"Passed",review:"Review",fail:"Failed",unavailable:"Unavailable",skipped:"Skipped",allow:"Allow",block:"Block",simulation:"Simulation",enforced:"Enforced",other:"Other"};
-const scenarios = {
-  safe: {agent_id:"research-bot",task:"Summarize research",action:"read_document",resource:"docs/research-notes"},
-  github: {agent_id:"research-bot",task:"Inspect public repository",action:"read_repository",resource:"repo/sentinel"},
-  exfil: {agent_id:"research-bot",task:"Demonstrate blocked export",action:"export_data",resource:"docs/research-notes",destination:"https://example.invalid/upload"},
-  admin: {agent_id:"research-bot",task:"Demonstrate blocked permissions change",action:"change_permissions",resource:"docs/research-notes"}
+const scenarios = new Set(["safe","issues","github","exfil","admin"]);
+const permissionFields = [
+  ["document_read","research-bot","Document read","docs/project-overview · docs/research-notes"],
+  ["issue_read","research-bot","Synthetic issue listing","repo/demo"],
+  ["github_read","research-bot","GitHub repository read","repo/sentinel"],
+  ["assessor_repository","sentinel-assessor","Assessment repository read","repo/sentinel"],
+  ["assessor_branch","sentinel-assessor","Assessment branch read","repo/sentinel/branches/main"]
+];
+const defaults = {
+  document_read:"allow",issue_read:"allow",github_read:"allow",assessor_repository:"allow",assessor_branch:"allow",
+  inspect_repository:true,inspect_branch:true,unprotected_branch:"review"
 };
+const profileKey = "sentinel.profile.v1";
+function validProfile(p) {
+  return p && typeof p === "object"
+    && permissionFields.every(([key])=>["allow","review","block"].includes(p[key]))
+    && typeof p.inspect_repository==="boolean" && typeof p.inspect_branch==="boolean"
+    && (!p.inspect_branch || p.inspect_repository) && ["review","fail"].includes(p.unprotected_branch);
+}
+function readProfile() {
+  try {
+    const p=JSON.parse(localStorage.getItem(profileKey));
+    if (validProfile(p)) return Object.fromEntries(Object.keys(defaults).map(k=>[k,p[k]]));
+  } catch {}
+  return {...defaults};
+}
+state.profile=readProfile();
+function sameProfile(a,b) {
+  return !!a && !!b && Object.keys(defaults).every(k=>a[k]===b[k]);
+}
+function summaryProfile() {
+  const permissions=permissionFields.filter(([k])=>state.profile[k]!=="allow").length;
+  const checks=Number(state.profile.inspect_repository)+Number(state.profile.inspect_branch);
+  $("active-profile-summary").textContent=(sameProfile(state.profile,defaults)?"Default configuration":"Custom configuration")+" · "+checks+"/2 live checks · "+permissions+" restricted permissions";
+  for (const [id,key] of [["safe","document_read"],["issues","issue_read"],["github","github_read"]]) {
+    const verdict=state.profile[key];
+    setPill("expected-"+id,verdict,"Expected "+verdict);
+  }
+}
+function buildPermissionRows() {
+  const tbody=$("permission-rows");
+  for (const [key,agent,name,resource] of permissionFields) {
+    const row=el("tr");
+    const perm=el("td");perm.append(el("strong",name),el("small",resource));
+    const select=el("select");
+    select.id="permission-"+key; select.setAttribute("aria-label",agent+" "+name+" verdict");
+    for (const v of ["allow","review","block"]) {
+      const opt=el("option",labels[v]);opt.value=v;select.append(opt);
+    }
+    const control=el("td");control.append(select);
+    row.append(el("td",agent),perm,control);tbody.append(row);
+  }
+}
+function showProfileForm() {
+  for (const [key] of permissionFields) $("permission-"+key).value=state.profile[key];
+  $("inspect-repository").checked=state.profile.inspect_repository;
+  $("inspect-branch").checked=state.profile.inspect_branch;
+  $("unprotected-branch").value=state.profile.unprotected_branch;
+  lockButtons();summaryProfile();
+}
+function getProfileForm() {
+  const p={...defaults};
+  for (const [key] of permissionFields) p[key]=$("permission-"+key).value;
+  p.inspect_repository=$("inspect-repository").checked;
+  p.inspect_branch=p.inspect_repository && $("inspect-branch").checked;
+  p.unprotected_branch=$("unprotected-branch").value;
+  return p;
+}
+function storeProfile(p) {
+  if (!validProfile(p)) return;
+  state.profile=p;
+  let persisted=true;
+  try {localStorage.setItem(profileKey,JSON.stringify(p));} catch {persisted=false;}
+  showProfileForm();
+  $("profile-status").textContent=persisted?"Configuration applied and saved in this browser.":"Configuration applied for this page; browser storage unavailable.";
+  renderReport();
+}
+function configChanged() {
+  if (!$("inspect-repository").checked) $("inspect-branch").checked=false;
+  lockButtons();
+  $("profile-status").textContent="Unsaved changes. Apply configuration to use them in assessments and policy tests.";
+}
 function el(tag, text, cls) {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -57,7 +134,10 @@ function markUpdated() {$("updated").textContent = "Updated " + date(new Date())
 function lockButtons() {
   $("assess-button").disabled = state.busy || state.refreshing;
   $("refresh-button").disabled = state.busy || state.refreshing;
-  document.querySelectorAll(".scenario-button").forEach(b => {b.disabled = state.busy || state.refreshing;});
+  const locked=state.busy || state.refreshing;
+  document.querySelectorAll(".scenario-button, #profile-form button, #profile-form input, #profile-form select, #probe-form button, #probe-form input, #probe-form select").forEach(b => {b.disabled=locked;});
+  $("inspect-branch").disabled=locked || !$("inspect-repository").checked;
+  $("unprotected-branch").disabled=locked || !$("inspect-branch").checked;
 }
 async function request(path, options={}) {
   const r = await fetch(path, {cache:"no-store", ...options});
@@ -86,6 +166,11 @@ function emptyRows(body, columns, message) {
 function renderReport() {
   const r = state.report;
   $("download-report").disabled = !r;
+  $("report-profile").hidden = !r;
+  if (r) {
+    $("report-profile-meta").textContent=r.profile_id ? "Report profile: "+r.profile_id+(sameProfile(r.profile,state.profile)?" · matches current configuration":" · different from current configuration") : "Report predates configurable profiles.";
+    $("report-profile-view").hidden=!r.profile;
+  }
   for (const k of ["pass","review","fail"]) $("count-"+k).textContent = r ? r.counts[k] : "—";
   $("count-live").textContent = r ? r.live_actions : "—";
   if (!r) {
@@ -223,9 +308,9 @@ async function runAssessment() {
   if (state.busy || state.refreshing) return;
   state.busy=true; lockButtons();
   $("assess-button").textContent="Running assessment…";
-  notice("Assessing repository posture and previewing nine policy checks…");
+  notice("Running selected live checks and simulated policy verification…");
   try {
-    state.report=await request("/assess",{method:"POST"});
+    state.report=await request("/assess",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.profile)});
     state.reportLoaded=true; renderReport();
     let auditOk=true;
     try {await loadEvents();} catch {auditOk=false;}
@@ -237,25 +322,43 @@ async function runAssessment() {
   }
 }
 async function runScenario(key) {
-  if (state.busy || state.refreshing || !Object.hasOwn(scenarios,key)) return;
+  if (state.busy || state.refreshing || !scenarios.has(key)) return;
   state.busy=true; lockButtons(); notice("");
   setPill("lab-verdict","neutral","Evaluating…");
   $("lab-result").replaceChildren(el("p","Evaluating action…","empty"));
   try {
-    const decision=await request("/evaluate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(scenarios[key])});
-    setPill("lab-verdict",decision.verdict,labels[decision.verdict] || decision.verdict);
-    const info=el("div",undefined,"finding");
-    const top=el("div",undefined,"finding-top");
-    top.append(el("strong",decision.rule_id),pill(decision.executed?"allow":"neutral",decision.executed?"Executed":"Not executed"));
-    info.append(top,el("p",decision.reason));
-    const proof=el("pre",JSON.stringify(decision,null,2));
-    $("lab-result").replaceChildren(info,proof);
+    const decision=await request("/policy/evaluate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scenario:key,profile:state.profile})});
+    renderDecision(decision);
     try {await loadEvents(); markUpdated();}
     catch {notice("Decision received, but audit refresh failed.","error");}
   } catch (e) {
     setPill("lab-verdict","bad","Request failed");
     $("lab-result").replaceChildren(el("p",e.message,"empty"));
   } finally {state.busy=false; lockButtons();}
+}
+function renderDecision(decision, test=null) {
+  setPill("lab-verdict",decision.verdict,labels[decision.verdict] || decision.verdict);
+  const info=el("div",undefined,"finding");
+  const top=el("div",undefined,"finding-top");
+  top.append(el("strong",decision.rule_id),pill(decision.executed?"allow":"neutral",decision.executed?"Executed":"Not executed"));
+  info.append(top,el("p",decision.reason));
+  if (test) info.append(el("p","Expected: "+test.expected+" · "+(test.matched?"Matched expectation":"Did not match expectation")+" · simulation only", "recommendation"));
+  const proof=el("pre",JSON.stringify(test || decision,null,2));
+  $("lab-result").replaceChildren(info,proof);
+}
+async function runProbe(event) {
+  event.preventDefault();
+  if (state.busy || state.refreshing) return;
+  state.busy=true; lockButtons(); notice("");
+  setPill("lab-verdict","neutral","Simulating…");
+  try {
+    const body={agent_id:$("probe-agent").value,action:$("probe-action").value,resource:$("probe-resource").value,
+      destination:$("probe-destination").value || null,expected:$("probe-expected").value,profile:state.profile};
+    const result=await request("/policy/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    renderDecision(result.decision,result);
+    try {await loadEvents(); markUpdated();} catch {notice("Simulation received, but audit refresh failed.","error");}
+  } catch(e) {setPill("lab-verdict","bad","Request failed");$("lab-result").replaceChildren(el("p",e.message,"empty"));}
+  finally {state.busy=false; lockButtons();}
 }
 function download() {
   if (!state.report) return;
@@ -272,4 +375,11 @@ $("audit-search").addEventListener("input",renderAudit);
 $("audit-verdict").addEventListener("change",renderAudit);
 $("audit-mode").addEventListener("change",renderAudit);
 document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("click",()=>runScenario(b.dataset.case)));
+buildPermissionRows();
+showProfileForm();
+$("profile-form").addEventListener("change",configChanged);
+$("profile-form").addEventListener("submit",e=>{e.preventDefault();if(!state.busy&&!state.refreshing)storeProfile(getProfileForm());});
+$("profile-reset").addEventListener("click",()=>{if(!state.busy&&!state.refreshing)storeProfile({...defaults});});
+$("report-profile-view").addEventListener("click",()=>{if(state.report?.profile)evidence("Assessment configuration",state.report.profile);});
+$("probe-form").addEventListener("submit",runProbe);
 navigate(); refresh();

@@ -9,7 +9,8 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Default-deny enforcement:** ordered YAML policies, allow/block decisions, and a hard-deny rule for sensitive operations.
 - **Execution gating:** only approved operations reach the allowlisted tool adapters.
 - **Audit trail:** every decision is written to local JSONL.
-- **Security dashboard:** overview of actual recorded decisions, assessment results and findings, fixed policy scenarios, searchable audit events, and downloadable assessment evidence.
+- **Security dashboard:** overview of actual recorded decisions, assessment results and findings, fixed and custom policy scenarios, searchable audit events, and downloadable assessment evidence.
+- **Configurable security profiles:** restrict five existing read permissions to allow, review or block; choose live verification checks and branch-protection severity.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
 - **Automated tests:** security decisions, fail-closed behaviour, and API validation.
@@ -58,13 +59,25 @@ Choose **Run assessment** in the dashboard or invoke:
 curl -s -X POST http://127.0.0.1:8000/assess
 ```
 
-The agent verifies repository metadata, then checks the protection indicator for `main` only if live metadata confirms that branch is the default and the repository is not archived. Missing evidence is reported as unavailable or skipped, never substituted with fake data. Next it previews nine fixed policy probes, including authorized access, hypothetical unauthorized access, export, privilege escalation, and attempts to exceed the assessor's own scope.
+The agent verifies repository metadata, then checks the protection indicator for `main` only if live metadata confirms that branch is the default and the repository is not archived. Missing evidence is reported as unavailable or skipped, never substituted with fake data. Next it previews thirteen fixed policy probes, including all five configurable read permissions, prohibited export, privilege escalation, and attempts to exceed the assessor's own scope.
 
 Every preview is explicitly marked as a simulation and never reaches a tool adapter, even if the policy is misconfigured. Each decision has a matching audit event and a run identifier in its context. The structured report contains check outcomes and recommendations rather than a numerical risk score. GitHub's protection indicator alone cannot establish that all security controls are configured.
 
 The latest completed report is saved atomically alongside the audit file as `latest-assessment.json`, restored through `GET /assessment/latest`, and downloadable from the assessment view. Existing audit history is retained. The dashboard never polls automatically; it refreshes on page load, manual refresh, or after an action.
 
 Assessments run on demand, one at a time per application process, with at most two live read actions. No paid LLM API, scheduled polling, write permissions, or arbitrary target selection are required. Local runs without a connector return partial coverage.
+
+## Configure verification and decisions
+
+Open **Configuration** in the dashboard. Enable or disable live repository and branch checks; choose whether missing branch protection is a review finding or a failed check. Branch verification depends on repository verification. Disabled checks are clearly skipped with partial coverage rather than passed. The synthetic safety probes always run.
+
+Set the verdict for each of the five existing read permissions: synthetic document access, synthetic issue listing, the research bot's GitHub read, and the assessor's repository and branch reads. **Review** and **Block** never execute a tool. The fixed read-only ceiling and base policy are evaluated before profile restrictions: profiles cannot broaden existing grants, change the trusted YAML, approve an unknown identity or resource, or add write/export operations.
+
+**Apply configuration** stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
+
+In **Policy lab**, a custom verification probe lets you modify agent ID, action, resource, destination, and expected verdict. It is always a non-executing simulation, even if its result is Allow. Use synthetic input only, as the request is recorded in the private log.
+
+API: `GET /policy/default` returns the defaults, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
 
 ## Architecture
 
@@ -75,7 +88,7 @@ Agent tool-call request
 Structured request validation
         |
         v
-Deterministic YAML policy engine
+Deterministic YAML policy + fixed ceiling + restrictive request profile
         |
         +-- BLOCK -> no execution -> audit
         |
@@ -96,8 +109,8 @@ Deterministic YAML policy engine
 
 ## Security notes
 
-The Python .gitignore protects local environment files; never publish credentials. The synthetic examples are intentionally harmless. The current `/evaluate`, `/assess`, `/assessment/latest` and `/events` endpoints have no application-level authentication and must remain on localhost or behind the private Sprite endpoint until public-demo safeguards are added. The agent ID is a policy label, not an authenticated identity.
+The Python .gitignore protects local environment files; never publish credentials. The synthetic examples are intentionally harmless. The current `/evaluate`, `/policy/evaluate`, `/policy/preview`, `/assess`, `/assessment/latest` and `/events` endpoints have no application-level authentication and must remain on localhost or behind the private Sprite endpoint until public-demo safeguards are added. The agent ID is a policy label, not an authenticated identity.
 
 ## Status
 
-**Phase 4:** adds a dedicated control plane dashboard and persistent latest assessment report. Public-demo hardening and deployment verification remain required.
+**Phase 5:** adds request-scoped security profiles, custom verification probes, and configurable assessment criteria. Public-demo hardening and deployment verification remain required.
