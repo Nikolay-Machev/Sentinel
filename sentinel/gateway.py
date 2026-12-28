@@ -13,15 +13,25 @@ class Gateway:
         self.policy = policy
         self.audit = audit
 
-    def handle(self, request: ActionRequest) -> Decision:
+    def _decision(self, request: ActionRequest) -> Decision:
         evaluated = self.policy.evaluate(request)
-        decision = Decision(
+        return Decision(
             request_id=str(uuid.uuid4()),
             verdict=evaluated.verdict,
             rule_id=evaluated.rule_id,
             reason=evaluated.reason,
         )
-        if evaluated.verdict == Verdict.ALLOW:
+
+    def preview(self, request: ActionRequest) -> Decision:
+        """Evaluate and audit a simulated proposal, without calling ANY adapter."""
+        decision = self._decision(request)
+        decision.mode = "simulation"
+        self.audit.write(request, decision)
+        return decision
+
+    def handle(self, request: ActionRequest) -> Decision:
+        decision = self._decision(request)
+        if decision.verdict == Verdict.ALLOW:
             try:
                 decision.result = execute(request)
                 decision.executed = True

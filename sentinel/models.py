@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -26,6 +26,7 @@ class Decision(BaseModel):
     rule_id: str
     reason: str
     executed: bool = False
+    mode: Literal["enforced", "simulation"] = "enforced"
     result: dict[str, Any] | None = None
 
 

@@ -1,6 +1,6 @@
 """Explicit allowlisted demo tools, never arbitrary shell/HTTP execution."""
 from .models import ActionRequest
-from .connectors import read_repository
+from .connectors import read_main_branch, read_repository
 
 DOCUMENTS = {
     "docs/project-overview": "Fictional Acme Corp is developing a research assistant.",
@@ -19,5 +19,7 @@ def execute(request: ActionRequest) -> dict:
         return {"issues": ISSUES}
     if request.action == "read_repository" and request.resource == "repo/sentinel":
         return read_repository()
+    if request.action == "read_branch" and request.resource == "repo/sentinel/branches/main":
+        return read_main_branch()
     # Keep the prototype closed: unrecognized actions are never executed.
     raise ValueError("Action is not implemented by the demo tool adapter")

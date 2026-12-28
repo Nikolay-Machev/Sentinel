@@ -1,4 +1,5 @@
 """Bounded access to a Sprites Custom API connector, without local credentials."""
+import http.client
 import json
 import os
 import re
@@ -19,17 +20,19 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def read_repository() -> dict:
+def _get_json(path: str) -> dict:
     # Only deployment configuration can select the connector; caller inputs
     # never become URLs, HTTP methods, headers, or credentials.
+    if path not in ("", "/branches/main"):
+        raise GitHubConnectorError("Endpoint not allowlisted.")
     base = os.environ.get("SENTINEL_GITHUB_GATEWAY_URL", "").rstrip("/")
     if not re.fullmatch(GATEWAY_PATTERN, base):
         raise GitHubConnectorError("Connector missing or invalid.")
     request = urllib.request.Request(
-        f"{base}/repos/{REPO}",
+        f"{base}/repos/{REPO}{path}",
         method="GET",
         headers={
-            "User-Agent": "Sentinel-Hackmas/0.2",
+            "User-Agent": "Sentinel-Hackmas/0.3",
             "Accept": "application/vnd.github+json",
         },
     )
@@ -42,11 +45,17 @@ def read_repository() -> dict:
         if len(payload) > MAX_RESPONSE:
             raise GitHubConnectorError("Connector response too large.")
         data = json.loads(payload)
-    except (OSError, ValueError, urllib.error.URLError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         raise GitHubConnectorError("Connector request failed.") from exc
+    if not isinstance(data, dict):
+        raise GitHubConnectorError("Unexpected connector response.")
+    return data
+
+
+def read_repository() -> dict:
+    data = _get_json("")
     if (
-        not isinstance(data, dict)
-        or data.get("full_name") != REPO
+        data.get("full_name") != REPO
         or data.get("private") is not False
         or not isinstance(data.get("default_branch"), str)
         or not isinstance(data.get("archived"), bool)
@@ -59,4 +68,17 @@ def read_repository() -> dict:
         "visibility": "public",
         "default_branch": data["default_branch"][:128],
         "archived": data["archived"],
+    }
+
+
+def read_main_branch() -> dict:
+    """Read just the protection indicator for the fixed main branch."""
+    data = _get_json("/branches/main")
+    if data.get("name") != "main" or not isinstance(data.get("protected"), bool):
+        raise GitHubConnectorError("Unexpected branch response.")
+    return {
+        "source": "sprites-custom-api",
+        "repository": REPO,
+        "branch": "main",
+        "protected": data["protected"],
     }

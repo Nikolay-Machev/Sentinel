@@ -38,3 +38,21 @@ rules:
       action: read_repository
       resource: repo/sentinel
       destination: ""
+
+  - id: allow-assessor-repository-read
+    verdict: allow
+    reason: The Sentinel assessor may read public repository metadata.
+    match:
+      agent_id: sentinel-assessor
+      action: read_repository
+      resource: repo/sentinel
+      destination: ""
+
+  - id: allow-assessor-main-branch-read
+    verdict: allow
+    reason: The Sentinel assessor may inspect the public main branch protection indicator.
+    match:
+      agent_id: sentinel-assessor
+      action: read_branch
+      resource: repo/sentinel/branches/main
+      destination: ""
