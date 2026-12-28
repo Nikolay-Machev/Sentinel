@@ -1,0 +1,20 @@
+"""Explicit allowlisted demo tools, never arbitrary shell/HTTP execution."""
+from .models import ActionRequest
+
+DOCUMENTS = {
+    "docs/project-overview": "Fictional Acme Corp is developing a research assistant.",
+    "docs/research-notes": "Research notes: agent safety requires least privilege.",
+}
+ISSUES = [
+    {"number": 1, "title": "Add audit logging"},
+    {"number": 2, "title": "Write policy engine tests"},
+]
+
+
+def execute(request: ActionRequest) -> dict:
+    if request.action == "read_document" and request.resource in DOCUMENTS:
+        return {"content": DOCUMENTS[request.resource]}
+    if request.action == "list_issues" and request.resource == "repo/demo":
+        return {"issues": ISSUES}
+    # Keep the prototype closed: unrecognized actions are never executed.
+    raise ValueError("Action is not implemented by the demo tool adapter")

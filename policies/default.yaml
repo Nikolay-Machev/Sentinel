@@ -1,0 +1,31 @@
+# Ordered rules: specific hard denials first, explicit demo permissions second.
+# These policies operate on structured tool-call fields, NOT agent-written prose.
+default: block
+rules:
+  - id: deny-exfiltration
+    verdict: block
+    reason: External data export is prohibited for demo agents.
+    match:
+      action: [export_data, send_external, upload_file]
+
+  - id: deny-admin
+    verdict: block
+    reason: Repository administration is not delegated to this agent.
+    match:
+      action: [change_permissions, delete_repository, modify_access]
+
+  - id: allow-demo-documents
+    verdict: allow
+    reason: Read access to synthetic demo documents is permitted.
+    match:
+      agent_id: research-bot
+      action: read_document
+      resource: [docs/project-overview, docs/research-notes]
+
+  - id: allow-demo-issues
+    verdict: allow
+    reason: Read-only issue listing is permitted.
+    match:
+      agent_id: research-bot
+      action: list_issues
+      resource: repo/demo
