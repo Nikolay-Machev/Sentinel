@@ -191,3 +191,23 @@ dialog pre {margin:16px;max-height:65vh}
 .adaptive-findings-list{display:grid;gap:8px}
 .finding.info{border-left-color:var(--info)}
 @media(max-width:760px){.adaptive-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.adaptive-subhead{align-items:flex-start;flex-direction:column}.adaptive-stat{padding:10px}}
+
+.impact-comparison{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;padding:0 18px 16px}
+.impact-profile{padding:13px 14px;border:1px solid var(--line);background:var(--panel-light);border-radius:8px;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.impact-profile .caption-text{font-size:11px}.impact-profile strong{font-size:15px}.impact-id{font-size:10px;color:var(--subtle);font-family:ui-monospace,monospace}
+.impact-arrow{color:var(--accent);font-size:20px}
+.impact-metrics{padding:0 18px 14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.impact-warnings{padding:0 18px 12px;display:grid;gap:8px}
+.impact-warnings .finding{padding:10px 12px}.impact-warnings .finding p{margin:0}
+.impact-detail{border-top:1px solid var(--line)}
+.impact-detail>summary{cursor:pointer;font-size:13px;font-weight:650;padding:14px 18px;color:var(--text)}
+.impact-detail>summary:hover{background:var(--panel-light)}
+.impact-detail>summary::marker{color:var(--accent)}
+.impact-inset{margin:0;padding:0 18px 10px}
+.impact-finding-columns{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr));padding:5px 18px 16px;align-items:start}
+.impact-finding-side{min-width:0;display:grid;gap:8px}.impact-finding-side h3{font-size:13px;margin:0}.impact-finding-side .finding strong{overflow-wrap:anywhere}
+.impact-setting{display:grid;grid-template-columns:minmax(180px,1fr) minmax(150px,1fr);align-items:center;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.impact-setting:last-child{border-bottom:0;padding-bottom:0}.impact-setting p{margin:3px 0;color:var(--muted);font-size:12px}
+.impact-verdict{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+@media(max-width:760px){.impact-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.impact-finding-columns{grid-template-columns:1fr}.impact-setting{grid-template-columns:1fr}}
+@media(max-width:450px){.impact-comparison{grid-template-columns:1fr}.impact-arrow{justify-self:center;transform:rotate(90deg)}}

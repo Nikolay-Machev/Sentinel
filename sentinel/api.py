@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .agent import Assessment, SecurityAgent
 from .audit import AuditLog
 from .gateway import Gateway
+from .impact import ImpactRequest, ImpactReport, compare_profiles
 from .demo import DemoSessionStore, PublicDemoGuard
 from .demo_evidence import PublicEvidence, load_evidence
 from .models import ActionRequest, Decision, Verdict
@@ -27,7 +28,7 @@ PUBLIC_DEMO = _demo_mode == "1"
 PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
-app = FastAPI(title="Sentinel", version="0.8.0")
+app = FastAPI(title="Sentinel", version="0.9.0")
 app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
                    store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -121,6 +122,12 @@ def default_profile() -> PolicyProfile:
 def validate_profile(profile: PolicyProfile) -> PolicyProfile:
     """Validate and normalize a draft, without execution or audit side effects."""
     return profile
+
+
+@app.post("/policy/impact", response_model=ImpactReport)
+def impact(request: ImpactRequest) -> ImpactReport:
+    """Evaluate a bounded, request-local counterfactual; no tools or audit access."""
+    return compare_profiles(gateway.policy, request.current, request.proposed)
 
 
 @app.post("/policy/evaluate", response_model=Decision)

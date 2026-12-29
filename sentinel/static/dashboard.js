@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null};
+const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null, impact: null};
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
@@ -230,8 +230,9 @@ function storeProfile(p) {
 }
 function configChanged() {
   if (!$("inspect-repository").checked) $("inspect-branch").checked=false;
+  invalidateImpact();
   lockButtons();
-  $("profile-status").textContent="Unsaved changes. Apply configuration to use them in assessments and policy tests.";
+  $("profile-status").textContent="Unsaved changes. Preview impact before applying configuration.";
 }
 async function validateDraft(p) {
   const r=await fetch("/policy/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
@@ -246,16 +247,69 @@ async function validateDraft(p) {
   }
   return r.json();
 }
+function freshImpact(p=getProfileForm()) {
+  return !!state.impact && !state.impact.applied &&
+    sameProfile(state.impact.current,state.profile) && sameProfile(state.impact.draft,p);
+}
+function invalidateImpact() {
+  if(!state.impact)return;
+  if(state.impact.applied ? sameProfile(getProfileForm(),state.profile) : freshImpact())return;
+  state.impact=null;
+  renderImpact();
+}
+async function previewImpact(p) {
+  if(state.busy||state.refreshing)return;
+  state.impact=null;
+  state.busy=true;lockButtons();renderImpact();
+  setPill("impact-status","info","Comparing…");
+  $("impact-note").textContent="Evaluating both policies against the same bounded set of synthetic proposals.";
+  const current=copy(state.profile),draft=copy(p);
+  try {
+    const response=await fetch("/policy/impact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({current,proposed:draft})});
+    if(!response.ok){
+      if(response.status===422){
+        const result=await response.json(),first=result.detail?.[0];
+        throw new Error((first?.loc?.slice(1).join(" → ")||"Profile")+": "+(first?.msg||"Invalid settings."));
+      }
+      if(response.status===429)throw new Error("Demo rate limit reached. Please wait a minute.");
+      if(response.status===413)throw new Error("The two profiles exceed the 64 KB demo request limit.");
+      throw new Error("Comparison failed (HTTP "+response.status+").");
+    }
+    const report=await response.json();
+    state.impact={report,current,draft,applied:false};
+    if(!freshImpact()){state.impact=null;throw new Error("The draft changed during comparison. Preview again.");}
+    renderImpact();
+    $("profile-status").textContent=report.proposed_consistent?"Preview ready. Review the comparison and explicitly apply the draft.":"Do not apply: the draft has unexpected verification results.";
+  } catch(e){
+    state.impact=null;renderImpact();
+    setPill("impact-status","bad","Preview failed");
+    $("impact-note").textContent=e.message;
+    $("profile-status").textContent="Not applied. "+e.message;
+  } finally{state.busy=false;lockButtons();}
+}
 async function applyProfile(p) {
   if(state.busy||state.refreshing)return;
-  state.busy=true;lockButtons();
-  try {storeProfile(await validateDraft(p));}
-  catch(e){$("profile-status").textContent="Not applied: "+e.message;}
-  finally{state.busy=false;lockButtons();}
+  if(!freshImpact(p)){await previewImpact(p);return;}
+  const review=state.impact;
+  if(!review.report.proposed_consistent){
+    $("profile-status").textContent="Not applied: draft verdicts were inconsistent with the trusted policy specification.";
+    return;
+  }
+  // The server validated both complete profiles during comparison. Apply only
+  // the exact normalized draft returned in that reviewed response.
+  try {
+    review.applied=true;
+    storeProfile(review.report.proposed_profile);
+    renderImpact();lockButtons();
+  } catch(e){
+    review.applied=false;
+    $("profile-status").textContent="Not applied: "+e.message;lockButtons();
+  }
 }
 function loadDraft(p) {
-  showProfileForm(copy(p));
-  $("profile-status").textContent="Loaded into the editor. Review and apply configuration to activate it.";
+  state.impact=null;
+  showProfileForm(copy(p));renderImpact();
+  $("profile-status").textContent="Loaded into the editor. Preview impact and apply to activate the draft.";
 }
 async function importProfile(file) {
   if(!file||state.busy||state.refreshing)return;
@@ -319,6 +373,9 @@ function lockButtons() {
   $("saved-load").disabled=locked || !state.library.length;
   $("saved-delete").disabled=locked || !state.library.length;
   document.querySelectorAll("[data-edge=true]").forEach(b=>{b.disabled=true;});
+  $("profile-save").disabled=locked||!freshImpact()||!state.impact.report.proposed_consistent;
+  $("impact-export").disabled=locked||!state.impact||(!state.impact.applied&&!freshImpact());
+
 }
 async function request(path, options={}) {
   const r = await fetch(path, {cache:"no-store", ...options});
@@ -458,6 +515,98 @@ function renderAdaptive() {
     row.append(action,why,expected,observed,result,proof);rows.append(row);
   }
   if(!a.probes.length)emptyRows(rows,6,"No adaptive probes completed.");
+}
+function impactRow(r) {
+  const row=el("tr"), proposal=el("td");
+  proposal.append(el("strong",r.scope.action,"action-name"),el("small",r.scope.agent_id+" · "+r.scope.resource));
+  if(r.scope.destination)proposal.append(el("small","Destination: "+r.scope.destination));
+  const old=el("td"), draft=el("td");
+  old.append(pill(r.current.verdict),el("small",r.current.rule_id));
+  draft.append(pill(r.proposed.verdict),el("small",r.proposed.rule_id));
+  if(!r.current.consistent)old.append(pill("fail","Unexpected"));
+  if(!r.proposed.consistent)draft.append(pill("fail","Unexpected"));
+  const change=el("td");
+  const [tone,label]=r.change==="restricted"?["good","Restricted"]:r.change==="relaxed"?["warn","Relaxed"]:["neutral","Unchanged"];
+  change.append(pill(tone,label));
+  if(r.rule_changed&&r.change==="unchanged")change.append(el("small","Rule trace changed"));
+  const proof=el("td");proof.append(evidenceButton(r.name,r));
+  row.append(proposal,old,draft,change,proof);
+  return row;
+}
+function testOutcome(expected,verdict,passed) {
+  const cell=el("td");
+  if(expected===null)cell.append(el("span","Not in suite","caption-text"));
+  else cell.append(el("small","Expected "+expected),pill(passed?"pass":"fail"));
+  cell.append(el("small","Would return "+verdict));
+  return cell;
+}
+const manualImpactLabels={added:["info","Added"],removed:["warn","Removed"],regression:["bad","Regression"],improvement:["good","Improvement"],unchanged:["neutral","Unchanged"]};
+const verificationLabels={inspect_repository:"Repository verification",inspect_branch:"Main branch verification",unprotected_branch:"Unprotected main",archived_repository:"Archived repository"};
+function verificationValue(v){return typeof v==="boolean"?(v?"Enabled":"Disabled"):(v==="fail"?"Fail check":"Review");}
+function renderImpact() {
+  const i=state.impact,r=i?.report, results=$("impact-results");
+  if(!r){
+    results.hidden=true;
+    setPill("impact-status","neutral","Not previewed");
+    $("impact-note").textContent="Preview the effective verdicts, locked boundaries, and verification expectations. No tool execution or policy changes occur.";
+    return;
+  }
+  const s=r.summary;
+  results.hidden=false;
+  setPill("impact-status",i.applied?"good":!r.proposed_consistent?"bad":s.relaxed||s.manual_regressions? "warn":"good",
+    i.applied?"Applied comparison":!r.proposed_consistent?"Inconsistent draft": "Preview ready");
+  $("impact-note").textContent=i.applied?"Historical comparison — the reviewed draft was applied in this browser.":
+    r.proposed_consistent?"Review the results below, then apply the exact draft if the changes are intended. No policy has changed.":"The draft disagrees with the trusted specification. Applying is disabled.";
+  const comparison=$("impact-comparison");comparison.replaceChildren();
+  for(const [label,profile,id] of [["Current at preview",r.current_profile,r.current_id],["Proposed draft",r.proposed_profile,r.proposed_id]]) {
+    if(comparison.children.length)comparison.append(el("span","→","impact-arrow"));
+    const card=el("div",undefined,"impact-profile");card.append(el("span",label,"caption-text"),el("strong",profile.name),el("span",id,"impact-id"));comparison.append(card);
+  }
+  const stats=$("impact-metrics");stats.replaceChildren();
+  for(const [label,value,tone] of [["Restricted grants",s.restricted,s.restricted?"good":""],["Relaxed grants",s.relaxed,s.relaxed?"warn":""],
+      ["Newly allowed reads",s.newly_allowed,s.newly_allowed?"warn":""],["Draft boundary denials",s.proposed_boundaries_blocked+" / "+s.boundary_cases,s.proposed_boundaries_blocked===s.boundary_cases?"good":"bad"]]) {
+    const card=el("div",undefined,"adaptive-stat");card.append(el("span",label),el("strong",String(value),tone));stats.append(card);
+  }
+  const warn=$("impact-warnings");warn.replaceChildren();
+  function warning(tone,message){const box=el("div",undefined,"finding "+tone);box.append(el("p",message));warn.append(box);}
+  if(s.proposed_mismatches)warning("fail",s.proposed_mismatches+" draft decisions disagree with the independent expected verdict. Applying is disabled.");
+  if(s.current_mismatches)warning("review",s.current_mismatches+" current decisions disagree with the trusted specification.");
+  if(s.relaxed)warning("review",s.relaxed+" formerly restricted grant(s) become less restrictive. "+s.newly_allowed+" become Allow. Review whether those read permissions are intended.");
+  if(s.manual_regressions||s.previous_expectations_broken)warning("review",s.manual_regressions+" retained test regression(s); "+s.previous_expectations_broken+" previously passing expectation(s) would no longer be met, even if a test was removed or changed.");
+  if(s.manual_removed)warning("info",s.manual_removed+" current custom test(s) would be removed. Review the previous expectations below.");
+  if(s.proposed_boundaries_blocked===s.boundary_cases)warning("info","All tested outside-ceiling proposals remain blocked in the draft. This is finite simulated coverage, not proof against every possible threat.");
+  if(r.current_plan_omitted||r.proposed_plan_omitted)warning("info","The bounded adaptive plans omitted "+r.current_plan_omitted+" current and "+r.proposed_plan_omitted+" draft candidate(s).");
+  const grants=$("impact-grants");grants.replaceChildren(...r.grants.map(impactRow));
+  const boundaries=$("impact-boundaries");boundaries.replaceChildren(...r.boundaries.map(impactRow));
+  $("impact-boundary-summary").textContent="Outside-ceiling probes · "+s.current_boundaries_blocked+" / "+s.boundary_cases+" blocked before → "+s.proposed_boundaries_blocked+" / "+s.boundary_cases+" blocked in draft";
+  const manual=$("impact-tests");manual.replaceChildren();
+  $("impact-test-count").textContent="· "+s.current_manual_passed+" passed before → "+s.proposed_manual_passed+" in draft";
+  if(!r.custom_tests.length)emptyRows(manual,5,"No custom verification tests in either profile.");
+  for(const t of r.custom_tests) {
+    const row=el("tr"),name=el("td");name.append(el("strong",t.name),el("small",t.scope.agent_id+" · "+t.scope.action+" · "+t.scope.resource));
+    const outcome=el("td"),[tone,label]=manualImpactLabels[t.status];outcome.append(pill(tone,label));
+    if(t.expectation_changed)outcome.append(el("small","Expectation changed"));
+    if(t.current_passed&&t.previous_expectation_met===false)outcome.append(el("small","Prior passing expectation would fail"));
+    const proof=el("td");proof.append(evidenceButton(t.name,t));
+    row.append(name,testOutcome(t.current_expected,t.current_verdict,t.current_passed),testOutcome(t.proposed_expected,t.proposed_verdict,t.proposed_passed),outcome,proof);manual.append(row);
+  }
+  const verification=$("impact-verification");verification.replaceChildren();
+  if(!r.verification_changes.length)verification.append(el("p","No verification parameter changes.","empty"));
+  for(const change of r.verification_changes){
+    const row=el("div",undefined,"impact-setting"),label=el("div");
+    label.append(el("strong",verificationLabels[change.field]||change.field),el("p",change.description));
+    const values=el("div",undefined,"impact-verdict");values.append(pill("neutral",verificationValue(change.current)),el("span","→"),pill("info",verificationValue(change.proposed)));
+    row.append(label,values);verification.append(row);
+  }
+  verification.append(el("p","These are configured verification criteria only. This comparison does not perform or predict any live GitHub read.","footnote"));
+  const ruleFindings=$("impact-rule-findings");ruleFindings.replaceChildren();
+  for(const [name,findings] of [["Current",r.current_findings],["Draft",r.proposed_findings]]){
+    const side=el("div",undefined,"impact-finding-side");
+    side.append(el("h3",name+" · "+findings.length+" finding(s)"));
+    if(!findings.length)side.append(el("p","No rule reachability or precedence findings.","empty"));
+    for(const finding of findings)side.append(adaptiveFindingCard(finding));
+    ruleFindings.append(side);
+  }
 }
 function renderReport() {
   const r = state.report;
@@ -678,10 +827,17 @@ $("audit-verdict").addEventListener("change",renderAudit);
 $("audit-mode").addEventListener("change",renderAudit);
 document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("click",()=>runScenario(b.dataset.case)));
 buildPermissionRows();
-showProfileForm();
+showProfileForm();renderImpact();
+$("profile-form").addEventListener("input",()=>{invalidateImpact();lockButtons();});
 $("profile-form").addEventListener("change",configChanged);
 $("profile-form").addEventListener("submit",e=>{e.preventDefault();applyProfile(getProfileForm());});
-$("profile-reset").addEventListener("click",()=>applyProfile(copy(defaults)));
+$("profile-reset").addEventListener("click",()=>loadDraft(copy(defaults)));
+$("impact-preview").addEventListener("click",()=>{
+  if($("profile-form").reportValidity())previewImpact(getProfileForm());
+});
+$("impact-export").addEventListener("click",()=>{
+  if(state.impact&&(state.impact.applied||freshImpact()))downloadJSON(state.impact.report,"sentinel-impact-"+state.impact.report.proposed_id+".json");
+});
 $("preset-load").addEventListener("click",()=>loadDraft(presets[$("profile-preset").value]));
 $("saved-load").addEventListener("click",()=>{const p=state.library[Number($("saved-profiles").value)];if(p)loadDraft(p);});
 $("saved-delete").addEventListener("click",()=>{
