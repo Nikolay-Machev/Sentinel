@@ -1,0 +1,23 @@
+# Changelog
+
+Sentinel is a prototype. This summary records the major capabilities of the current Hackmas development series; it is not a separate set of published release tags.
+
+## v0.12 — policy lifecycle
+
+- Browser-local version journal with complete applied profile snapshots, monotonic version numbers and retained lineage.
+- Comparison of historical versions using the current policy engine and oracle.
+- Restore preview, explicit acknowledgement and rollback as a new version.
+- Expanded tests for versioning, journal integrity checks and stale-tab handling.
+
+## Earlier Hackmas milestones
+
+- Default-deny policy and allowlisted execution gateway, structured decision audit and fixed safe/unsafe scenarios.
+- Read-only Fly.io Sprites GitHub connector and on-demand repository posture assessment.
+- Security dashboard, configurable verification, custom rules and reusable profiles.
+- Restricted public sandbox with simulated visitor checks and sanitized historical connector evidence.
+- Adaptive policy verification with independent expectations, rule analysis and bounded follow-ups.
+- Declared agent registry, suspension and per-resource restrictions, verified draft permission matrix.
+- Before/after policy impact preview and explicit application.
+- Verified remediation recommendations that preserve the trusted ceiling and require independent preview before applying.
+
+See the [README](README.md) for the current project scope and verification results.
