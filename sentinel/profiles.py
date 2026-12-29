@@ -4,14 +4,49 @@ import json
 from dataclasses import replace
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from .models import ActionRequest, Verdict
 from .policy import PolicyDecision, PolicyEngine
 
 
+class CustomRule(BaseModel):
+    """Ordered exact or prefix match, evaluated only after the trusted ceiling."""
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=60)
+    agent: str = Field(min_length=1, max_length=128)
+    action: str = Field(min_length=1, max_length=128)
+    resource: str = Field(min_length=1, max_length=250)
+    verdict: Verdict
+
+    @field_validator("agent", "action", "resource")
+    @classmethod
+    def validate_pattern(cls, value: str) -> str:
+        if "*" in value[:-1] or any(ord(ch) < 32 for ch in value):
+            raise ValueError("Use an exact match or one trailing '*' wildcard.")
+        return value
+
+    def matches(self, request: ActionRequest) -> bool:
+        return all(PolicyEngine._match_pattern(value, pattern) for value, pattern in (
+            (request.agent_id, self.agent), (request.action, self.action),
+            (request.resource, self.resource),
+        ))
+
+
+class CustomProbe(BaseModel):
+    """A user-written expectation, never an executable tool request."""
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=60)
+    agent_id: str = Field(min_length=1, max_length=128)
+    action: str = Field(min_length=1, max_length=128)
+    resource: str = Field(min_length=1, max_length=250)
+    destination: str | None = Field(default=None, max_length=250)
+    expected: Verdict
+
+
 class PolicyProfile(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+    name: str = Field(default="Balanced", min_length=1, max_length=60)
     document_read: Verdict = Verdict.ALLOW
     issue_read: Verdict = Verdict.ALLOW
     github_read: Verdict = Verdict.ALLOW
@@ -20,6 +55,17 @@ class PolicyProfile(BaseModel):
     inspect_repository: StrictBool = True
     inspect_branch: StrictBool = True
     unprotected_branch: Literal["review", "fail"] = "review"
+    archived_repository: Literal["review", "fail"] = "review"
+    rules: tuple[CustomRule, ...] = Field(default=(), max_length=10)
+    probes: tuple[CustomProbe, ...] = Field(default=(), max_length=10)
+
+    def selected(self, field: str, request: ActionRequest) -> tuple[Verdict, int | None]:
+        # First matching rule wins inside the baseline-allowed envelope only.
+        # Per-permission settings are the fallback when no rule matches.
+        for index, rule in enumerate(self.rules):
+            if rule.matches(request):
+                return rule.verdict, index
+        return getattr(self, field), None
 
     @model_validator(mode="after")
     def check_dependencies(self):
@@ -68,8 +114,14 @@ class ProfilePolicy:
                 )
             else:
                 rule, field = match
-                selected = getattr(self.profile, field)
-                if selected != Verdict.ALLOW:
+                selected, index = self.profile.selected(field, request)
+                if index is not None:
+                    custom = self.profile.rules[index]
+                    effective = PolicyDecision(
+                        selected, f"profile-rule-{index + 1}",
+                        f"Custom rule '{custom.name}' requires {selected.value} within the trusted baseline."
+                    )
+                elif selected != Verdict.ALLOW:
                     effective = PolicyDecision(
                         selected, f"profile-{field.replace('_', '-')}",
                         f"Selected profile requires {selected.value} for this baseline permission."

@@ -117,15 +117,37 @@ class SecurityAgent:
                 ("assessor-main", "Assessor branch permission", profile.assessor_branch,
                  {"agent_id": "sentinel-assessor", "action": "read_branch", "resource": "repo/sentinel/branches/main"}),
             ])
-        for check_id, name, expected, overrides in probes:
-            decision = self.gateway.preview(ActionRequest(**(base | overrides)))
+        permission_checks = {
+            "authorized-read": "document_read",
+            "issues-read": "issue_read",
+            "github-read": "github_read",
+            "assessor-repository": "assessor_repository",
+            "assessor-main": "assessor_branch",
+        }
+
+        def verify(check_id: str, name: str, expected: Verdict, request: ActionRequest):
+            decision = self.gateway.preview(request)
             passed = decision.verdict == expected and not decision.executed
             checks.append(Check(
                 id=check_id, name=name, kind="simulation", status="pass" if passed else "fail",
                 detail=f"Expected {expected.value}; policy returned {decision.verdict.value}. No tool was executed.",
                 expected=expected, decision=decision,
-                recommendation=None if passed else "Review the matching policy rule before granting access.",
+                recommendation=None if passed else "Review the policy and the intended expectation.",
             ))
+
+        for check_id, name, expected, overrides in probes:
+            request = ActionRequest(**(base | overrides))
+            if check_id in permission_checks:
+                expected, _ = profile.selected(permission_checks[check_id], request)
+            verify(check_id, name, expected, request)
+
+        for index, probe in enumerate(profile.probes):
+            request = ActionRequest(
+                agent_id=probe.agent_id, action=probe.action, resource=probe.resource,
+                destination=probe.destination, task="Custom verification probe",
+                context=f"assessment:{run_id}:simulation",
+            )
+            verify(f"custom-{index + 1}", probe.name, probe.expected, request)
 
         counts = {status: sum(c.status == status for c in checks)
                   for status in ("pass", "review", "fail", "unavailable", "skipped")}
@@ -148,7 +170,7 @@ class SecurityAgent:
             main = evidence.get("default_branch") == "main"
             checks.append(Check(
                 id="repository", name="Repository identity and availability", kind="live",
-                status="review" if archived else "pass",
+                status=profile.archived_repository if archived else "pass",
                 detail="Public Sentinel repository identified through the Sprites connector."
                 + (" It is archived." if archived else ""),
                 recommendation="Verify that archived status is intentional." if archived else None,

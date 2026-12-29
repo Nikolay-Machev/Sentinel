@@ -18,7 +18,7 @@ from .profiles import PolicyProfile, ProfilePolicy
 from .reports import ReportStore
 
 STATIC = Path(__file__).resolve().parent / "static"
-app = FastAPI(title="Sentinel", version="0.5.0")
+app = FastAPI(title="Sentinel", version="0.6.0")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 gateway = Gateway(
     PolicyEngine(),
@@ -94,6 +94,12 @@ def health() -> dict:
 @app.get("/policy/default", response_model=PolicyProfile)
 def default_profile() -> PolicyProfile:
     return PolicyProfile()
+
+
+@app.post("/policy/validate", response_model=PolicyProfile)
+def validate_profile(profile: PolicyProfile) -> PolicyProfile:
+    """Validate and normalize a draft, without execution or audit side effects."""
+    return profile
 
 
 @app.post("/policy/evaluate", response_model=Decision)
