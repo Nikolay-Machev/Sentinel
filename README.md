@@ -144,3 +144,7 @@ Sentinel is a **single-process, rule-based prototype**, not a production authori
 The broader project is a distributed enforcement layer with a central, authenticated control plane: trusted workload identities, authoritative policy distribution, scoped tool credentials, and centralized audit evidence. See [the architecture and roadmap](docs/architecture.md#roadmap) for what is implemented versus planned.
 
 Hosting is metered; no paid inference is used, but a public Sprite is not necessarily free to operate indefinitely.
+
+## License
+
+Copyright © 2026 Nikolay Machev. Sentinel is licensed under the [Apache License, Version 2.0](LICENSE) (SPDX: `Apache-2.0`). Third-party dependencies retain their respective licenses.
