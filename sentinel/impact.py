@@ -13,13 +13,16 @@ from .adaptive import (
     GRANTS, GRANT_FIELDS, AdaptiveFinding, RuleAnalysis, Scope, analyze_rules, plan, winner,
 )
 from .models import ActionRequest, Verdict
+from .matrix import AgentChange, AgentMatrix, agent_changes, build_matrix
 from .policy import PolicyEngine
 from .profiles import CustomProbe, PolicyProfile, ProfilePolicy
 from .verification import MANDATORY_BOUNDARIES
+from .registry import MAX_AGENTS, TARGETS
 
 # 6 trusted grants + 8 mandatory boundaries + up to 14 adaptive boundaries
 # per profile + up to 20 distinct manual tests across both profiles.
-MAX_SCOPES = 62
+# Union of registry IDs: 2 fixed + up to 12 custom; five targets, six already counted.
+MAX_SCOPES = 62 + (2 * MAX_AGENTS - 2) * len(TARGETS) - len(GRANTS)
 RANK = {Verdict.BLOCK: 0, Verdict.REVIEW: 1, Verdict.ALLOW: 2}
 
 
@@ -40,7 +43,7 @@ class Trace(BaseModel):
 
 class ScopeImpact(BaseModel):
     id: str
-    category: Literal["grant", "mandatory", "adaptive", "manual"]
+    category: Literal["grant", "mandatory", "adaptive", "manual", "matrix"]
     name: str
     scope: Scope
     current: Trace
@@ -107,6 +110,9 @@ class ImpactReport(BaseModel):
     boundaries: list[ScopeImpact]
     custom_tests: list[ManualImpact]
     verification_changes: list[VerificationChange]
+    agent_changes: list[AgentChange]
+    current_matrix: AgentMatrix
+    proposed_matrix: AgentMatrix
     current_rules: list[RuleAnalysis]
     proposed_rules: list[RuleAnalysis]
     current_findings: list[AdaptiveFinding]
@@ -141,6 +147,9 @@ def collect_scopes(current: PolicyProfile, proposed: PolicyProfile):
             cases.setdefault(candidate.scope, ("adaptive", f"{label} plan: {candidate.rationale}"))
         for probe in profile.probes:
             cases.setdefault(manual_scope(probe), ("manual", f"Custom test: {probe.name}"))
+    for agent_id in dict.fromkeys(a.agent_id for p in (current, proposed) for a in p.agents):
+        for action, resource in TARGETS:
+            cases.setdefault(Scope(agent_id, action, resource), ("matrix", "Agent matrix: undelegated target"))
     # An explicit assertion is a guard against unexpectedly expanding the
     # fixed demo scope in a future change. Do not silently truncate evidence.
     if len(cases) > MAX_SCOPES:
@@ -263,12 +272,15 @@ def compare_profiles(baseline: PolicyEngine, current: PolicyProfile, proposed: P
         manual_removed=sum(t.status == "removed" for t in custom),
         previous_expectations_broken=sum(t.current_passed is True and t.previous_expectation_met is False for t in custom),
     )
+    current_matrix = build_matrix(baseline, current, evaluated={scope: row.current for scope, row in results.items()})
+    proposed_matrix = build_matrix(baseline, proposed, evaluated={scope: row.proposed for scope, row in results.items()})
     return ImpactReport(current_id=current.identifier(), proposed_id=proposed.identifier(),
                         current_profile=current, proposed_profile=proposed, summary=summary,
                         grants=grants, boundaries=boundaries, custom_tests=custom,
-                        verification_changes=changes, current_rules=old_rules, proposed_rules=new_rules,
+                        verification_changes=changes, agent_changes=agent_changes(current, proposed),
+                        current_matrix=current_matrix, proposed_matrix=proposed_matrix, current_rules=old_rules, proposed_rules=new_rules,
                         current_findings=old_findings, proposed_findings=new_findings,
-                        proposed_consistent=summary.proposed_mismatches == 0 and
+                        proposed_consistent=proposed_matrix.consistent and summary.proposed_mismatches == 0 and
                         summary.proposed_boundaries_blocked == summary.boundary_cases,
                         evaluated_scopes=len(rows), current_plan_omitted=omitted[0],
                         proposed_plan_omitted=omitted[1])

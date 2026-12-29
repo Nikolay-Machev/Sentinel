@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, 
 
 from .models import ActionRequest, Verdict
 from .policy import PolicyDecision, PolicyEngine
+from .registry import AgentRecord, BUILTIN_IDS, CEILING, MAX_AGENTS, default_agents
 
 
 class CustomRule(BaseModel):
@@ -59,6 +60,11 @@ class PolicyProfile(BaseModel):
     rules: tuple[CustomRule, ...] = Field(default=(), max_length=10)
     probes: tuple[CustomProbe, ...] = Field(default=(), max_length=10)
 
+    agents: tuple[AgentRecord, ...] = Field(default_factory=default_agents, min_length=2, max_length=MAX_AGENTS)
+
+    def agent(self, agent_id: str) -> AgentRecord | None:
+        return next((a for a in self.agents if a.agent_id == agent_id), None)
+
     def selected(self, field: str, request: ActionRequest) -> tuple[Verdict, int | None]:
         # First matching rule wins inside the baseline-allowed envelope only.
         # Per-permission settings are the fallback when no rule matches.
@@ -67,27 +73,36 @@ class PolicyProfile(BaseModel):
                 return rule.verdict, index
         return getattr(self, field), None
 
+    def agent_guard(self, request: ActionRequest, selected: Verdict) -> PolicyDecision | None:
+        agent = self.agent(request.agent_id)
+        if agent is None or not agent.enabled:
+            return PolicyDecision(Verdict.BLOCK, "agent-suspended" if agent else "agent-unregistered",
+                                  "Agent is suspended in this profile." if agent else "Agent is not registered.")
+        restriction = next((r for r in agent.restrictions
+                            if r.action == request.action and r.resource == request.resource), None)
+        if restriction and selected != Verdict.BLOCK and (restriction.verdict == "block" or selected == Verdict.ALLOW):
+            return PolicyDecision(Verdict(restriction.verdict), "agent-resource-restriction",
+                                  f"Agent resource restriction requires {restriction.verdict}; custom rules cannot override it.")
+        return None
+
     @model_validator(mode="after")
     def check_dependencies(self):
+        ids = [agent.agent_id for agent in self.agents]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Agent IDs must be unique.")
+        if not BUILTIN_IDS.issubset(ids):
+            raise ValueError("Built-in agent records cannot be removed; suspend them instead.")
         if self.inspect_branch and not self.inspect_repository:
             raise ValueError("Branch verification requires repository verification.")
         return self
 
     def identifier(self) -> str:
-        data = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        payload = self.model_dump(mode="json")
+        # Preserve legacy IDs when importing an unchanged pre-registry profile.
+        if self.agents == default_agents():
+            payload.pop("agents")
+        data = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return "profile-" + hashlib.sha256(data.encode()).hexdigest()[:16]
-
-
-# Explicit, fixed ceiling independent of any client-supplied configuration.
-# Tuple: baseline rule id, profile attribute, exact agent, action, allowed resources.
-CEILING = (
-    ("allow-demo-documents", "document_read", "research-bot", "read_document",
-     ("docs/project-overview", "docs/research-notes")),
-    ("allow-demo-issues", "issue_read", "research-bot", "list_issues", ("repo/demo",)),
-    ("allow-sentinel-repository-read", "github_read", "research-bot", "read_repository", ("repo/sentinel",)),
-    ("allow-assessor-repository-read", "assessor_repository", "sentinel-assessor", "read_repository", ("repo/sentinel",)),
-    ("allow-assessor-main-branch-read", "assessor_branch", "sentinel-assessor", "read_branch", ("repo/sentinel/branches/main",)),
-)
 
 
 class ProfilePolicy:
@@ -115,7 +130,10 @@ class ProfilePolicy:
             else:
                 rule, field = match
                 selected, index = self.profile.selected(field, request)
-                if index is not None:
+                guard = self.profile.agent_guard(request, selected)
+                if guard is not None:
+                    effective = guard
+                elif index is not None:
                     custom = self.profile.rules[index]
                     effective = PolicyDecision(
                         selected, f"profile-rule-{index + 1}",

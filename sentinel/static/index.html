@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sentinel · Security control plane</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=0.9">
-  <script src="/static/dashboard.js?v=0.9" defer></script>
+  <link rel="stylesheet" href="/static/dashboard.css?v=0.10">
+  <script src="/static/dashboard.js?v=0.10" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -19,6 +19,7 @@
     <nav aria-label="Main navigation">
       <a href="#overview" class="nav-link" data-view="overview" aria-current="page"><span class="nav-icon" aria-hidden="true">▦</span>Overview</a>
       <a href="#assessment" class="nav-link" data-view="assessment"><span class="nav-icon" aria-hidden="true">▤</span>Assessment</a>
+      <a href="#agents" class="nav-link" data-view="agents"><span class="nav-icon" aria-hidden="true">◎</span>Agents</a>
       <a href="#settings" class="nav-link" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Configuration</a>
       <a href="#policy" class="nav-link" data-view="policy"><span class="nav-icon" aria-hidden="true">◇</span>Policy lab</a>
       <a href="#audit" class="nav-link" data-view="audit"><span class="nav-icon" aria-hidden="true">≡</span>Audit log</a>
@@ -28,7 +29,7 @@
         <div class="integration-icon" aria-hidden="true">GH</div>
         <div><strong>GitHub connector</strong><span id="connector-state">Not checked yet</span></div>
       </div>
-      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.9</span></div>
+      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.10</span></div>
     </div>
   </aside>
   <main id="main" class="main" tabindex="-1">
@@ -98,13 +99,44 @@
             <p class="footnote" id="adaptive-coverage">Run an assessment to analyze the active profile and select synthetic probes.</p>
           </div>
           <div class="adaptive-subhead"><h3>Rule reachability and precedence</h3><span class="caption-text">Within the fixed permission ceiling</span></div>
-          <div class="table-scroll"><table><thead><tr><th>Rule</th><th>Verdict</th><th>Matched grants</th><th>Effective grants</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="adaptive-rules"><tr><td colspan="6" class="empty-cell">No rule analysis yet.</td></tr></tbody></table></div>
+          <div class="table-scroll"><table><thead><tr><th>Rule</th><th>Verdict</th><th>Matched grants</th><th>Priority winners</th><th>Status</th><th>Evidence</th></tr></thead><tbody id="adaptive-rules"><tr><td colspan="6" class="empty-cell">No rule analysis yet.</td></tr></tbody></table></div>
           <div class="adaptive-subhead"><h3>Findings and recommendations</h3><span class="caption-text">No automatic policy changes</span></div>
           <div id="adaptive-findings" class="findings"><p class="empty">No findings yet.</p></div>
           <div class="adaptive-subhead"><h3>Generated verification probes</h3><span class="caption-text">Simulations only</span></div>
           <div class="table-scroll"><table><thead><tr><th>Proposal</th><th>Selection rationale</th><th>Expected</th><th>Observed</th><th>Outcome</th><th>Evidence</th></tr></thead><tbody id="adaptive-rows"><tr><td colspan="6" class="empty-cell">No adaptive probes yet.</td></tr></tbody></table></div>
         </article>
         <p class="footnote">The branch protection indicator is not a comprehensive settings audit. Policy simulations never execute tools.</p>
+      </section>
+
+      <section id="view-agents" class="view" hidden aria-labelledby="page-title">
+        <div class="profile-strip"><span id="agent-profile-status">Active profile</span><a class="text-link" href="#settings">Open configuration →</a></div>
+        <div class="adaptive-metrics agent-metrics" id="agent-metrics"></div>
+        <article class="panel">
+          <div class="panel-header"><div><h2>Agent registry</h2><p>Manage declared identities and their scope in your policy draft.</p></div><button type="button" id="agent-add" class="secondary small">+ Register agent</button></div>
+          <div class="table-scroll"><table><thead><tr><th>Agent / team</th><th>Trust</th><th>Draft state</th><th>Allowed reads</th><th>Recent activity</th><th>Manage</th></tr></thead><tbody id="agent-rows"></tbody></table></div>
+          <form id="agent-form" class="config-body agent-editor" hidden>
+            <div class="section-head"><div><h3 id="agent-editor-title">Register agent</h3><p>Use synthetic names and metadata; never enter credentials.</p></div><button type="button" class="secondary small" id="agent-cancel">Cancel</button></div>
+            <div class="profile-workspace-grid">
+              <label class="setting-field">Agent ID<input id="agent-id" pattern="[a-z0-9][a-z0-9\-]{0,63}" maxlength="64" required placeholder="operations-bot"></label>
+              <label class="setting-field">Display name<input id="agent-name" maxlength="60" required placeholder="Operations assistant"></label>
+              <label class="setting-field">Team (optional)<input id="agent-team" maxlength="60" placeholder="Operations"></label>
+              <label class="setting-field">Purpose (optional)<input id="agent-purpose" maxlength="200" placeholder="Describe the intended role"></label>
+            </div>
+            <label class="toggle-row"><input type="checkbox" id="agent-enabled" checked><span><strong>Enabled in draft</strong><small>Suspending a trusted agent blocks every delegated read, including custom Allow rules.</small></span></label>
+            <p id="agent-editor-error" role="status" class="footnote"></p>
+            <div class="compact-actions"><button type="submit" class="primary" id="agent-save">Save to draft</button></div>
+          </form>
+          <div class="config-body"><p class="footnote">The two trusted demo identities are fixed; suspend them instead of deleting them. New registrations receive zero trusted grants. Identity authentication is not implemented in this prototype.</p></div>
+        </article>
+        <article class="panel">
+          <div class="panel-header"><div><h2>Permissions matrix</h2><p>One row per agent. Inspect the effective verdict for every fixed resource.</p></div><span class="pill neutral" id="matrix-status">Draft estimate</span></div>
+          <div class="table-scroll"><table class="agent-matrix"><thead><tr id="matrix-head"></tr></thead><tbody id="matrix-rows"></tbody></table></div>
+          <div class="config-body">
+            <p class="footnote" id="matrix-note">Draft estimate until you verify it with the policy engine. Inherit uses the configuration's custom rules and fallback; Review and Block can only restrict that result. Not delegated is always denied.</p>
+            <div class="compact-actions"><button type="button" class="secondary" id="matrix-verify">Verify draft matrix</button><button type="button" class="secondary small" id="matrix-export" disabled>Export verified matrix</button></div>
+          </div>
+        </article>
+        <div class="config-actions"><p id="agent-status" role="status">Registry edits affect the draft only. Preview the complete configuration before applying.</p><div><button type="button" class="secondary" id="agent-reset">Reset registry draft</button><button type="button" class="primary" id="agent-review">Review policy impact →</button></div></div>
       </section>
 
       <section id="view-settings" class="view" hidden aria-labelledby="page-title">
@@ -135,6 +167,7 @@
               <p class="footnote">Policy safety checks always run as simulations. No live writes are supported.</p>
             </div>
           </article>
+          <div class="profile-strip"><span>Agent suspension and per-resource restrictions take precedence over custom rules.</span><a href="#agents" class="text-link">Manage agents →</a></div>
           <article class="panel">
             <div class="panel-header"><div><h2>Decision parameters</h2><p>Set fallback verdicts for the five existing read permissions.</p></div><span class="pill neutral">Restrictive profile</span></div>
             <div class="table-scroll"><table class="permission-table"><thead><tr><th>Agent</th><th>Permission / resource</th><th>Verdict</th></tr></thead><tbody id="permission-rows"></tbody></table></div>
@@ -173,14 +206,18 @@
               <div class="adaptive-subhead"><h3>Effective permission changes</h3><span class="caption-text">All six trusted grants</span></div>
               <div class="table-scroll"><table><thead><tr><th>Agent / resource</th><th>Current verdict</th><th>Draft verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-grants"></tbody></table></div>
               <details class="impact-detail">
-                <summary id="impact-boundary-summary">Locked and adaptive boundary probes</summary>
-                <p class="footnote impact-inset">The same synthetic proposals are evaluated against both profiles. No external requests are made.</p>
+                <summary id="impact-boundary-summary">Locked, adaptive and agent-matrix boundary probes</summary>
+                <p class="footnote impact-inset">The same synthetic proposals, including undelegated agent targets, are evaluated against both profiles. No external requests are made.</p>
                 <div class="table-scroll"><table><thead><tr><th>Proposal</th><th>Current verdict</th><th>Draft verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-boundaries"></tbody></table></div>
               </details>
               <details class="impact-detail" open>
                 <summary>Custom verification expectations <span id="impact-test-count" class="caption-text"></span></summary>
                 <p class="footnote impact-inset">Tests are paired by name and exact proposal, in occurrence order. Removed tests and changed expectations remain visible.</p>
                 <div class="table-scroll"><table><thead><tr><th>Test</th><th>Current expectation / result</th><th>Draft expectation / result</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-tests"></tbody></table></div>
+              </details>
+              <details class="impact-detail" open>
+                <summary>Agent registry changes</summary>
+                <div id="impact-agents" class="config-body"></div>
               </details>
               <details class="impact-detail" open>
                 <summary>Verification settings</summary>
@@ -227,6 +264,7 @@
           <div class="panel-header"><div><h2>Gateway audit log</h2><p id="audit-meta">Latest 50 events, newest first.</p></div></div>
           <div class="filters">
             <label>Search<input id="audit-search" type="search" placeholder="Action, agent, rule, resource…"></label>
+            <label>Agent<select id="audit-agent"><option value="all">All agents</option></select></label>
             <label>Verdict<select id="audit-verdict"><option value="all">All verdicts</option><option value="allow">Allow</option><option value="block">Block</option><option value="review">Review</option></select></label>
             <label>Mode<select id="audit-mode"><option value="all">All modes</option><option value="enforced">Enforced</option><option value="simulation">Simulation</option></select></label>
           </div>

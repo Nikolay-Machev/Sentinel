@@ -14,11 +14,12 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
 - **Adaptive policy verification:** analyzes the active profile over all six trusted grant tuples, identifies unreachable, shadowed, overlapping and redundant rules, generates policy-specific probes, and selects new follow-ups after a mismatch.
+- **Agent registry and permissions matrix:** manage up to eight declared identities, suspend/resume trusted demo agents, restrict exact read grants, inspect effective verdicts and filter audit activity by agent. Registration alone grants no authority.
 - **Policy impact preview:** compare the active and proposed profiles against the same trusted grants, synthetic boundary proposals, and verification expectations before applying a change.
 - **Public Hackmas sandbox:** isolated visitor simulations and a sanitized snapshot of an actual private connector assessment.
 - **Automated tests:** security decisions, fail-closed behaviour, API validation, session isolation and public request limits.
 
-> **Scope and limitations:** This is a single-process educational prototype using synthetic policy probes and optional live GitHub reads. The assessment is rule-based, not an LLM, and runs only when requested. No authenticated agent identities, OS-level agent sandbox, durable external audit store, or GitHub write operations are implemented. Keep the private API private; the explicit public-demo mode is a limited demonstration, not an enterprise security boundary.
+> **Scope and limitations:** This is a single-process educational prototype using synthetic policy probes and optional live GitHub reads. The assessment is rule-based, not an LLM, and runs only when requested. Registry records are profile-scoped declared identities, not authentication credentials. No authenticated agent identities, organization-wide policy store, OS-level agent sandbox, durable external audit store, or GitHub write operations are implemented. Keep the private API private; the explicit public-demo mode is a limited demonstration, not an enterprise security boundary.
 
 ## Quick start
 
@@ -74,10 +75,10 @@ Assessments run on demand, one at a time per application process, with at most t
 
 ## Adaptive security assessment
 
-The assessment agent now performs a second, deterministic policy-analysis pass. It derives expected decisions independently of the gateway's evaluator using the published finite read-only permission ceiling, ordered exact/prefix predicates and fallback permissions. It never uses the observed decision as the expected answer.
+The assessment agent now performs a second, deterministic policy-analysis pass. It derives expected decisions independently of the gateway's evaluator using the published finite read-only permission ceiling, ordered exact/prefix predicates, fallback permissions, and agent suspension/resource restrictions. It never uses the observed decision as the expected answer.
 
-1. **Analyze:** enumerate the six trusted grant tuples, then compute each rule's matching and effective grants. Detect unreachable rules, full or partial shadowing, different-verdict overlaps and counterfactual redundancy (removing a rule without changing any current permitted verdict).
-2. **Plan:** prioritize a witness for every trusted grant, rule-specific scope-boundary probes, and additional single-field neighbors. Wildcards and external destinations are tested only as synthetic proposals.
+1. **Analyze:** enumerate the six trusted grant tuples, then compute each rule's matching and priority-winning grants, including where agent controls restrict those rules. Detect unreachable rules, full or partial shadowing, different-verdict overlaps and counterfactual redundancy (removing a rule without changing any current permitted verdict).
+2. **Plan:** prioritize a witness for every trusted grant, denial probes for registered-only identities, rule-specific scope-boundary probes, and additional single-field neighbors. Wildcards and external destinations are tested only as synthetic proposals.
 3. **Verify:** run the selected probes through the same gateway's non-executing preview path. Audit the exact request and expected/observed decisions.
 4. **Adapt:** if a verdict differs from the independent expected result, generate a distinct neighboring follow-up to help localize the discrepancy. Stop adaptive work if a preview incorrectly reports execution or a non-simulation mode.
 5. **Recommend:** report rule precedence or scope issues with evidence and proposed review actions. No policy is automatically modified, no permissions are expanded, and no remote calls are triggered.
@@ -96,7 +97,7 @@ Set the fallback verdict for each of the five existing read permissions: synthet
 
 ### Custom rules and policy priority
 
-Create up to ten named rules with agent, action and resource predicates. Predicate matching is exact or a single trailing `*` prefix wildcard (including `*` for any value). The first matching custom rule takes priority over the fallback permission; move rules up or down to control precedence. A custom Allow can select an otherwise restricted read **only if** the trusted baseline and independent read-only ceiling already permit the exact identity, action and resource with no external destination. No user-defined rule can grant a new capability. Review and Block still never execute.
+Create up to ten named rules with agent, action and resource predicates. Predicate matching is exact or a single trailing `*` prefix wildcard (including `*` for any value). The first matching custom rule takes priority over the fallback permission; move rules up or down to control precedence. A custom Allow can select an otherwise restricted read **only if** the trusted baseline and independent read-only ceiling already permit the exact identity, action and resource with no external destination. No user-defined rule can grant a new capability or bypass agent suspension or an exact resource restriction. Review and Block still never execute.
 
 Add up to ten custom verification tests to the profile, each with an independently specified expected verdict. They are run alongside all thirteen mandatory simulations; an expectation mismatch fails the check, even when the policy correctly denies an unsafe proposal. Custom probes always run through the preview path and cannot call an adapter.
 
@@ -110,6 +111,25 @@ In **Policy lab**, a custom verification probe lets you modify agent ID, action,
 
 API: `GET /policy/default` returns the defaults, `POST /policy/validate` validates and normalizes a draft without execution, `POST /policy/impact` accepts `{"current": <profile>, "proposed": <profile>}` for an audit-free simulated comparison, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
 
+## Agents and permissions
+
+Open **Agents** to inspect the current profile's agent inventory and a draft permission matrix. Two built-in agent IDs have code-owned delegations:
+
+| Agent | Trusted demo resources |
+|---|---|
+| `research-bot` | Two synthetic documents, synthetic issue list, public Sentinel repository metadata |
+| `sentinel-assessor` | Public Sentinel repository metadata and the protection indicator for `main` |
+
+Register up to six more identities with an ID, display name, team and purpose (eight total). These are **registered only** and have zero trusted grants. IDs are unique, lowercase identifiers; built-in IDs cannot be removed, and an existing ID is immutable in the editor. Registration is not identity verification. Removing a custom registration affects only the draft.
+
+The matrix contains one cell per registered agent and each of the five fixed action/resource targets. Six agent/target tuples can be delegated; every other cell is denied. For a delegated cell choose Inherit, Require review or Force block. Inherit uses the existing ordered rules and fallback. Review can reduce Allow to Review but cannot weaken Block. Force block denies the grant. Suspension blocks every delegated grant, including those affected by custom Allow rules; resuming an agent restores the applicable restrictions. An assessment also verifies registered-only identities cannot acquire authority.
+
+Use **Verify draft matrix** to evaluate up to 40 exact cells through the real policy engine and independent oracle without executing or auditing anything. It shows rule evidence and supports JSON export. Before that, the matrix is explicitly labeled a client-side draft estimate. **Review policy impact** opens the comparison for the complete draft, including agent-record changes and per-agent verdict transitions. Only applying the reviewed profile changes the profile used by subsequent dashboard decisions. The audit table can filter exact agent IDs; registry activity counts refer to the latest 50 retained events, not a lifetime measure.
+
+API: `POST /agents/matrix` accepts a validated profile and returns the exact matrix, effective verdicts, restriction evidence, independently expected verdicts, and summary counts. Old profiles that omit `agents` get the two default records. Profiles with the unchanged default registry preserve legacy identifiers. Named profiles and imported JSON include the registry; preset loads can replace the draft registry and must be reviewed before applying.
+
+**Trust boundary:** profiles, including registry edits, are browser-local and request-scoped. The legacy private `/evaluate` route still uses the server's default policy; a browser draft is not a globally enforced operator policy. Agent IDs are caller-declared, not verified credentials. A production control plane would need authenticated workload identities, authenticated administrator changes, durable organization-owned policy state and enforcement using that trusted state rather than caller-supplied profiles. The demo never delegates writes or new live capabilities to a registered identity.
+
 ## Preview policy impact before applying
 
 Use **Configuration → Preview impact** to compare the current active profile and a proposed draft. The comparison reports:
@@ -117,9 +137,10 @@ Use **Configuration → Preview impact** to compare the current active profile a
 - Every effective verdict transition on the six exact trusted read grants, including the rule and explanation behind each decision. A transition along Block → Review → Allow is a relaxation; the opposite is a restriction. Review never executes.
 - The results for the same set of synthetic mandatory boundaries and sampled adaptive probes from both profiles. A grant outside the fixed ceiling must remain blocked, and the proposed verdicts must agree with the independent expected result.
 - Added, removed, changed and regressed custom verification expectations, including whether a previously passing expectation would now fail. Live verification toggles and severity adjustments are reported as configuration changes, not executed checks.
+- Agent registration, removal, metadata, lifecycle and resource-restriction changes, including the verified before/after agent matrices.
 - Before-and-after rule analysis, coverage and findings, with profile identifiers and a downloadable JSON comparison.
 
-The preview evaluates at most 62 unique proposals against each profile. This bounded comparison is exact for the finite trusted grant set, but the neighbors are samples, not exhaustive policy proof. No connector calls, adapter calls, audit reads/writes, assessment runs, or network requests to external systems are made by the comparison. Both profiles are validated and evaluated request-locally. It does not replay private historical audit events.
+The preview evaluates at most 126 unique proposals against each profile, including the union of registered identities and all five fixed matrix targets. Each proposal is evaluated once per profile and the matrix reuses the same evidence. This bounded comparison is exact for the finite trusted grant set, but the neighbors are samples, not exhaustive policy proof. No connector calls, adapter calls, audit reads/writes, assessment runs, or network requests to external systems are made by the comparison. Both profiles are validated and evaluated request-locally. It does not replay private historical audit events.
 
 Applying is an explicit, browser-local step after previewing the validated draft; the interface requires a new preview after an edit or preset load. A proposed policy inconsistent with the independent policy oracle or the fixed ceiling cannot be applied through this interface. User-written expectation failures are shown for human review rather than silently overwritten; they are distinct from evaluator inconsistency. This is a demo workflow guard, not an authenticated server-side policy approval or commit protocol. The independent enforcement ceiling remains in force regardless of client behavior.
 
@@ -133,6 +154,9 @@ Structured request validation
         |
         v
 Deterministic YAML policy + fixed ceiling + restrictive request profile
+        |
+        v
+Agent lifecycle / exact resource restriction (intersection)
         |
         +-- BLOCK -> no execution -> audit
         |
@@ -151,7 +175,7 @@ Public-demo mode is separate from the private operator mode. The same security e
 
 1. Open **Overview** and inspect verified connector evidence, including the public repository and branch protection indicator.
 2. Click **Run assessment** to run thirteen mandatory synthetic checks plus adaptive policy-specific probes.
-3. Open **Configuration**, load the Policy review example, and preview its policy impact. Inspect changed grants, rule findings and boundary decisions. Apply the reviewed draft, then rerun the assessment.
+3. Open **Agents**, register a fictional agent and observe that it receives no permissions. Restrict a research document or suspend a built-in agent, verify the matrix, preview policy impact and apply the reviewed draft. Rerun the assessment to see the changed scope.
 4. In **Policy lab**, test the document read, GitHub read preview, and prohibited export. Inspect each verdict, matching rule and execution status.
 5. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
 
@@ -186,4 +210,4 @@ Remove the GitHub gateway URL from the public service environment as defense in 
 
 ## Status
 
-**Phase 9:** adaptive verification plus policy impact analysis, effective verdict and expectation comparisons, and preview-before-apply configuration. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.
+**Phase 10:** profile-scoped agent registry, lifecycle and exact read restrictions, validated permission matrix, per-agent audit filtering, adaptive verification and policy impact preview. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.

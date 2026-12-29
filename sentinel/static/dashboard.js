@@ -1,10 +1,11 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null, impact: null};
+const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[]};
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
+  agents: ["AGENT MANAGEMENT", "Agents & permissions", "Register identities, manage lifecycle, and inspect effective resource permissions."],
   settings: ["POLICY CONFIGURATION", "Verification & decision settings", "Customize the assessment criteria and restrict existing read permissions."],
   policy: ["POLICY ENFORCEMENT", "Policy lab", "Evaluate fixed or custom tool-call scenarios using your configuration."],
   audit: ["ACTIVITY", "Audit log", "Review recorded decisions and distinguish simulations from enforced actions."]
@@ -20,9 +21,22 @@ const permissionFields = [
   ["assessor_repository","sentinel-assessor","Assessment repository read","repo/sentinel"],
   ["assessor_branch","sentinel-assessor","Assessment branch read","repo/sentinel/branches/main"]
 ];
+const builtinAgents=[
+  {agent_id:"research-bot",name:"Research assistant",team:"Research",purpose:"Read approved demo documents, issues and public repository metadata.",enabled:true,restrictions:[]},
+  {agent_id:"sentinel-assessor",name:"Sentinel assessor",team:"Security",purpose:"Assess the public Sentinel repository and main branch protection.",enabled:true,restrictions:[]}
+];
+const agentLimit=8;
+const matrixTargets=[
+  {action:"read_document",resource:"docs/project-overview",label:"Project overview",grants:{"research-bot":"document_read"}},
+  {action:"read_document",resource:"docs/research-notes",label:"Research notes",grants:{"research-bot":"document_read"}},
+  {action:"list_issues",resource:"repo/demo",label:"Demo issues",grants:{"research-bot":"issue_read"}},
+  {action:"read_repository",resource:"repo/sentinel",label:"Repository",grants:{"research-bot":"github_read","sentinel-assessor":"assessor_repository"}},
+  {action:"read_branch",resource:"repo/sentinel/branches/main",label:"Main branch",grants:{"sentinel-assessor":"assessor_branch"}}
+];
+const isTrusted=id=>builtinAgents.some(a=>a.agent_id===id);
 const defaults = {
   name:"Balanced",document_read:"allow",issue_read:"allow",github_read:"allow",assessor_repository:"allow",assessor_branch:"allow",
-  inspect_repository:true,inspect_branch:true,unprotected_branch:"review",archived_repository:"review",rules:[],probes:[]
+  inspect_repository:true,inspect_branch:true,unprotected_branch:"review",archived_repository:"review",rules:[],probes:[],agents:builtinAgents
 };
 const presets = {
   balanced: defaults,
@@ -75,6 +89,23 @@ function normalizeProfile(raw) {
       }
     }
   }
+  if(!Array.isArray(p.agents)||p.agents.length<2||p.agents.length>agentLimit)return null;
+  const seen=new Set();
+  for(const a of p.agents){
+    if(!a||typeof a!=="object"||Array.isArray(a)||Object.keys(a).some(k=>!["agent_id","name","team","purpose","enabled","restrictions"].includes(k)))return null;
+    if(typeof a.agent_id!=="string"||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(a.agent_id)||seen.has(a.agent_id)||
+      typeof a.name!=="string"||!a.name.trim()||a.name.length>60||
+      typeof a.team!=="string"||a.team.length>60||typeof a.purpose!=="string"||a.purpose.length>200||
+      typeof a.enabled!=="boolean"||!Array.isArray(a.restrictions)||a.restrictions.length>4)return null;
+    seen.add(a.agent_id);const keys=new Set();
+    for(const r of a.restrictions){
+      if(!r||typeof r!=="object"||Object.keys(r).some(k=>!["action","resource","verdict"].includes(k)))return null;
+      const t=matrixTargets.find(t=>t.action===r.action&&t.resource===r.resource),key=r.action+"|"+r.resource;
+      if(!t||!Object.hasOwn(t.grants,a.agent_id)||!["review","block"].includes(r.verdict)||keys.has(key))return null;
+      keys.add(key);
+    }
+  }
+  if(!builtinAgents.every(a=>seen.has(a.agent_id)))return null;
   return p;
 }
 function readProfile() {
@@ -102,7 +133,8 @@ function sameProfile(a,b) {
 function matches(value,pattern) {return pattern.endsWith("*")?value.startsWith(pattern.slice(0,-1)):value===pattern;}
 function expectedScenario(field,action,resource) {
   const rule=state.profile.rules.find(r=>matches("research-bot",r.agent)&&matches(action,r.action)&&matches(resource,r.resource));
-  return rule?rule.verdict:state.profile[field];
+  return localAgentVerdict(state.profile,"research-bot",action,resource,field,rule);
+
 }
 function summaryProfile() {
   const checks=Number(state.profile.inspect_repository)+Number(state.profile.inspect_branch);
@@ -183,6 +215,176 @@ function addEditor(kind) {
     {name:"Unknown tool denied",agent_id:"research-bot",action:"unknown_tool",resource:"docs/research-notes",destination:null,expected:"block"});
   drawEditor(kind,values);configChanged();
 }
+function localAgentVerdict(profile,id,action,resource,field,rule){
+  const a=profile.agents.find(a=>a.agent_id===id);
+  if(!field||!a||!a.enabled)return "block";
+  const selected=(rule??profile.rules.find(r=>matches(id,r.agent)&&matches(action,r.action)&&matches(resource,r.resource)))?.verdict??profile[field];
+  const limit=a.restrictions.find(r=>r.action===action&&r.resource===resource)?.verdict;
+  return selected==="block"||limit==="block"?"block":selected==="review"||limit==="review"?"review":"allow";
+}
+function verifiedMatrix(){
+  const p=getProfileForm();
+  if(state.matrix&&sameProfile(state.matrix.profile,p))return state.matrix.report;
+  const report=state.impact?.report;
+  if(report?.proposed_matrix&&sameProfile(report.proposed_profile,p))return report.proposed_matrix;
+  return null;
+}
+function localMatrix(profile){
+  return profile.agents.map(a=>({agent:a,trust:isTrusted(a.agent_id)?"trusted-demo":"registered-only",cells:matrixTargets.map(t=>{
+    const field=Object.hasOwn(t.grants,a.agent_id)?t.grants[a.agent_id]:null;
+    return {target:t,delegated:!!field,restriction:a.restrictions.find(r=>r.action===t.action&&r.resource===t.resource)?.verdict??"inherit",
+      verdict:localAgentVerdict(profile,a.agent_id,t.action,t.resource,field)};
+  })}));
+}
+function agentChanged(message){
+  state.matrix=null;
+  configChanged();
+  $("agent-status").textContent=message||"Draft updated. Review policy impact before applying.";
+}
+function closeAgentEditor(){
+  state.agentEditing=null;
+  $("agent-form").hidden=true;
+  $("agent-form").reset();
+  $("agent-editor-error").textContent="";
+}
+function openAgentEditor(id){
+  if(state.busy||state.refreshing)return;
+  const a=id?state.agentDraft.find(a=>a.agent_id===id):null;
+  if(!a&&state.agentDraft.length>=agentLimit)return;
+  state.agentEditing=a?.agent_id??null;
+  $("agent-editor-title").textContent=a?"Edit "+a.name:"Register agent";
+  $("agent-id").value=a?.agent_id??"";
+  $("agent-name").value=a?.name??"";
+  $("agent-team").value=a?.team??"";
+  $("agent-purpose").value=a?.purpose??"";
+  $("agent-enabled").checked=a?.enabled??true;
+  $("agent-editor-error").textContent="";
+  $("agent-form").hidden=false;lockButtons();
+  $(a?"agent-name":"agent-id").focus();
+}
+function saveAgentEditor(event){
+  event.preventDefault();
+  if(state.busy||state.refreshing)return;
+  const old=state.agentDraft.find(a=>a.agent_id===state.agentEditing);
+  const a={agent_id:old?.agent_id??$("agent-id").value.trim(),name:$("agent-name").value.trim(),
+    team:$("agent-team").value.trim(),purpose:$("agent-purpose").value.trim(),enabled:$("agent-enabled").checked,
+    restrictions:copy(old?.restrictions??[])};
+  if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(a.agent_id)||!a.name){
+    $("agent-editor-error").textContent="Enter a lowercase agent ID and a display name.";return;
+  }
+  if(!old&&(state.agentDraft.some(x=>x.agent_id===a.agent_id)||state.agentDraft.length>=agentLimit)){
+    $("agent-editor-error").textContent="Agent ID already exists or registry is full.";return;
+  }
+  if(old)state.agentDraft=state.agentDraft.map(x=>x.agent_id===old.agent_id?a:x);
+  else state.agentDraft.push(a);
+  closeAgentEditor();agentChanged("Agent saved to draft. No access changes until the reviewed configuration is applied.");
+}
+function draftAgentEnabled(id){
+  const a=state.agentDraft.find(a=>a.agent_id===id);
+  if(!a)return;
+  a.enabled=!a.enabled;
+  closeAgentEditor();agentChanged(a.enabled?"Resume proposed. Preview the affected grants.":"Suspension proposed. Preview the affected grants.");
+}
+function removeDraftAgent(id){
+  if(isTrusted(id))return;
+  state.agentDraft=state.agentDraft.filter(a=>a.agent_id!==id);
+  closeAgentEditor();agentChanged("Registration removed from draft. Active profile is unchanged.");
+}
+function restrictAgent(id,t,verdict){
+  const a=state.agentDraft.find(a=>a.agent_id===id);
+  if(!a||!Object.hasOwn(t.grants,id)||!["inherit","review","block"].includes(verdict))return;
+  a.restrictions=a.restrictions.filter(r=>r.action!==t.action||r.resource!==t.resource);
+  if(verdict!=="inherit")a.restrictions.push({action:t.action,resource:t.resource,verdict});
+  agentChanged("Resource restriction updated. Review the complete policy impact before applying.");
+}
+function agentAction(label,fn,cls="secondary small"){
+  const b=el("button",label,cls);b.type="button";b.addEventListener("click",fn);return b;
+}
+function openAgentAudit(id){
+  $("audit-search").value="";$("audit-verdict").value="all";$("audit-mode").value="all";
+  // Refresh the exact identity selector from the active profile and observed events.
+  renderAudit();$("audit-agent").value=id;renderAudit();location.hash="#audit";
+}
+function openAgentProbe(id,t,verdict){
+  $("probe-agent").value=id;$("probe-action").value=t.action;$("probe-resource").value=t.resource;
+  $("probe-destination").value="";$("probe-expected").value=verdict;
+  location.hash="#policy";
+  notice("Probe prepared with the draft matrix verdict as its expectation. The lab evaluates the applied profile; apply a reviewed draft first to test new restrictions.");
+}
+function renderAgents(){
+  const draft=getProfileForm(),matrix=verifiedMatrix(),rows=matrix?.rows??localMatrix(draft);
+  const active=state.profile.agents,changed=!sameProfile(draft,state.profile);
+  $("agent-profile-status").textContent=state.profile.name+" active · "+active.length+" registered"+(changed?" · unapplied configuration changes":" · draft matches active");
+  const grants=rows.flatMap(r=>r.cells.filter(c=>c.delegated));
+  const metrics=$("agent-metrics");metrics.replaceChildren();
+  for(const [name,value,tone] of [["Registered",rows.length+" / "+agentLimit,""],["Enabled",rows.filter(r=>r.agent.enabled).length,"good"],
+    ["Suspended",rows.filter(r=>!r.agent.enabled).length,"warn"],["Allowed delegated reads",grants.filter(c=>c.verdict==="allow").length+" / "+grants.length,""]]){
+    const card=el("div",undefined,"adaptive-stat");card.append(el("span",name),el("strong",String(value),tone));metrics.append(card);
+  }
+  const tbody=$("agent-rows");tbody.replaceChildren();
+  for(const r of rows){
+    const a=r.agent,old=active.find(x=>x.agent_id===a.agent_id);
+    const tr=el("tr"),identity=el("td",undefined,"agent-identity");
+    identity.append(el("strong",a.name),el("small",a.agent_id),el("small",a.team||"No team"));
+    if(a.purpose)identity.append(el("small",a.purpose));
+    const trust=el("td");trust.append(pill(isTrusted(a.agent_id)?"info":"neutral",isTrusted(a.agent_id)?"Trusted demo":"Registered only"));
+    const status=el("td");status.append(pill(a.enabled?"good":"warn",a.enabled?"Enabled":"Suspended"));
+    if(!old)status.append(el("small","New draft registration"));
+    else if(old.enabled!==a.enabled)status.append(el("small","Active: "+(old.enabled?"enabled":"suspended")));
+    const permitted=r.cells.filter(c=>c.delegated),count=el("td",permitted.filter(c=>c.verdict==="allow").length+" / "+permitted.length);
+    const activity=el("td"),events=state.events.filter(e=>e.request.agent_id===a.agent_id);
+    activity.append(el("strong",state.eventsLoaded?String(events.length):"—"),el("small","Recent decisions"));
+    if(events.length)activity.append(agentAction("View audit",()=>openAgentAudit(a.agent_id),"evidence-button"));
+    const manage=el("td"),buttons=el("div",undefined,"agent-actions");
+    buttons.append(agentAction("Edit",()=>openAgentEditor(a.agent_id)),agentAction(a.enabled?"Suspend":"Resume",()=>draftAgentEnabled(a.agent_id)));
+    if(!isTrusted(a.agent_id))buttons.append(agentAction("Remove",()=>removeDraftAgent(a.agent_id),"secondary small danger-link"));
+    manage.append(buttons);
+    tr.append(identity,trust,status,count,activity,manage);tbody.append(tr);
+  }
+  const head=$("matrix-head");head.replaceChildren(el("th","Agent"));
+  for(const t of matrixTargets){const th=el("th",t.label);th.append(el("small",t.resource));head.append(th);}
+  const body=$("matrix-rows");body.replaceChildren();
+  for(const r of rows){
+    const tr=el("tr"),first=el("td",undefined,"agent-identity");first.append(el("strong",r.agent.name),el("small",r.agent.agent_id));
+    if(!r.agent.enabled)first.append(pill("warn","Suspended"));tr.append(first);
+    for(const t of matrixTargets){
+      const c=r.cells.find(c=>c.target.action===t.action&&c.target.resource===t.resource);
+      const td=el("td"),cell=el("div",undefined,"matrix-cell"+(c.delegated?"":" undelegated"));
+      if(!c.delegated)cell.append(pill(c.consistent===false?"bad":"neutral",c.consistent===false?"Unexpected "+c.verdict:"Not delegated"),el("span",c.consistent===false?"Expected Block":"Blocked by scope","caption-text"));
+      else{
+        cell.append(pill(c.verdict));
+        const select=el("select");select.setAttribute("aria-label",r.agent.agent_id+" "+t.label+" restriction");
+        for(const [val,name] of [["inherit","Inherit"],["review","Require review"],["block","Force block"]]){const opt=el("option",name);opt.value=val;select.append(opt);}
+        select.value=c.restriction;select.dataset.agent=r.agent.agent_id;select.dataset.resource=t.resource;
+        select.addEventListener("change",()=>restrictAgent(r.agent.agent_id,t,select.value));cell.append(select);
+      }
+      if(c.consistent===false)cell.append(pill("fail","Unexpected"));
+      if(matrix)cell.append(evidenceButton(r.agent.agent_id+" "+t.label,c));
+      cell.append(agentAction("Test in lab",()=>openAgentProbe(r.agent.agent_id,t,c.verdict),"evidence-button"));
+      td.append(cell);tr.append(td);
+    }
+    body.append(tr);
+  }
+  setPill("matrix-status",matrix?(matrix.consistent?"good":"bad"):"neutral",matrix?(matrix.consistent?"Verified simulation":"Unexpected verdict"):"Draft estimate");
+  $("matrix-note").textContent=matrix?(matrix.consistent?"Verified against the policy evaluator and independent oracle. No tool or connector executed.":"A matrix decision disagrees with the policy specification. Do not apply this draft."):
+    "Draft estimate until verified with the policy engine. Inherit uses custom rules and fallback; Review and Block only restrict. Not delegated is denied.";
+  lockButtons();
+}
+async function verifyAgentMatrix(){
+  if(state.busy||state.refreshing)return;
+  const draft=getProfileForm();
+  if(!normalizeProfile(draft)){ $("agent-status").textContent="Fix invalid draft fields in Configuration before verifying.";return;}
+  state.busy=true;lockButtons();
+  setPill("matrix-status","info","Verifying…");
+  try{
+    const response=await request("/agents/matrix",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(draft)});
+    if(!sameProfile(draft,getProfileForm()))throw new Error("Draft changed. Verify again.");
+    state.matrix={profile:draft,report:response};renderAgents();
+    $("agent-status").textContent=response.consistent?"Matrix verified. Review policy impact to apply your draft.":"Unexpected policy decision. Inspect evidence before continuing.";
+  }catch(e){state.matrix=null;renderAgents();$("agent-status").textContent="Matrix verification failed: "+e.message;}
+  finally{state.busy=false;lockButtons();}
+}
+
 function renderLibrary() {
   const select=$("saved-profiles");const old=select.value;select.replaceChildren();
   if(!state.library.length){const option=el("option","No saved profiles");option.value="";select.append(option);}
@@ -197,7 +399,9 @@ function showProfileForm(p=state.profile) {
   $("unprotected-branch").value=p.unprotected_branch;
   $("archived-repository").value=p.archived_repository;
   drawEditor("rules",p.rules);drawEditor("probes",p.probes);
-  renderLibrary();lockButtons();summaryProfile();
+  state.agentDraft=copy(p.agents??builtinAgents);state.matrix=null;
+  closeAgentEditor();
+  renderLibrary();summaryProfile();renderAgents();lockButtons();
 }
 function getProfileForm() {
   const p=copy(defaults);
@@ -207,7 +411,7 @@ function getProfileForm() {
   p.inspect_branch=p.inspect_repository && $("inspect-branch").checked;
   p.unprotected_branch=$("unprotected-branch").value;
   p.archived_repository=$("archived-repository").value;
-  p.rules=readEditor("rules");p.probes=readEditor("probes");
+  p.rules=readEditor("rules");p.probes=readEditor("probes");p.agents=copy(state.agentDraft);
   return p;
 }
 function persistLibrary() {
@@ -226,12 +430,13 @@ function storeProfile(p) {
   if(saved)saved=persistLibrary();
   showProfileForm();
   $("profile-status").textContent=persisted?(saved?"Configuration applied and named profile saved.":"Configuration applied. Profile library is full or unavailable; export JSON for reuse."):"Configuration applied for this page; browser storage unavailable.";
-  renderReport();
+  renderReport();renderAudit();
 }
 function configChanged() {
   if (!$("inspect-repository").checked) $("inspect-branch").checked=false;
   invalidateImpact();
-  lockButtons();
+  if(state.matrix&&!sameProfile(state.matrix.profile,getProfileForm()))state.matrix=null;
+  renderAgents();lockButtons();
   $("profile-status").textContent="Unsaved changes. Preview impact before applying configuration.";
 }
 async function validateDraft(p) {
@@ -278,10 +483,10 @@ async function previewImpact(p) {
     const report=await response.json();
     state.impact={report,current,draft,applied:false};
     if(!freshImpact()){state.impact=null;throw new Error("The draft changed during comparison. Preview again.");}
-    renderImpact();
+    renderImpact();renderAgents();
     $("profile-status").textContent=report.proposed_consistent?"Preview ready. Review the comparison and explicitly apply the draft.":"Do not apply: the draft has unexpected verification results.";
   } catch(e){
-    state.impact=null;renderImpact();
+    state.impact=null;renderImpact();renderAgents();
     setPill("impact-status","bad","Preview failed");
     $("impact-note").textContent=e.message;
     $("profile-status").textContent="Not applied. "+e.message;
@@ -300,7 +505,7 @@ async function applyProfile(p) {
   try {
     review.applied=true;
     storeProfile(review.report.proposed_profile);
-    renderImpact();lockButtons();
+    renderImpact();renderAgents();lockButtons();
   } catch(e){
     review.applied=false;
     $("profile-status").textContent="Not applied: "+e.message;lockButtons();
@@ -348,6 +553,7 @@ function navigate() {
   $("page-title").textContent = title;
   $("page-subtitle").textContent = subtitle;
   for (const id of Object.keys(pages)) $("view-"+id).hidden = id !== key;
+  if(key==="agents")renderAgents();
   for (const link of document.querySelectorAll(".nav-link")) {
     if (link.dataset.view === key) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
@@ -364,7 +570,7 @@ function lockButtons() {
   $("assess-button").disabled = state.busy || state.refreshing;
   $("refresh-button").disabled = state.busy || state.refreshing;
   const locked=state.busy || state.refreshing;
-  document.querySelectorAll(".scenario-button, #profile-form button, #profile-form input, #profile-form select, #probe-form button, #probe-form input, #probe-form select").forEach(b => {b.disabled=locked;});
+  document.querySelectorAll(".scenario-button, #profile-form button, #profile-form input, #profile-form select, #probe-form button, #probe-form input, #probe-form select, #view-agents button, #view-agents input, #view-agents select").forEach(b => {b.disabled=locked;});
   $("inspect-branch").disabled=locked || !$("inspect-repository").checked;
   $("unprotected-branch").disabled=locked || !$("inspect-branch").checked;
   $("archived-repository").disabled=locked || !$("inspect-repository").checked;
@@ -375,6 +581,11 @@ function lockButtons() {
   document.querySelectorAll("[data-edge=true]").forEach(b=>{b.disabled=true;});
   $("profile-save").disabled=locked||!freshImpact()||!state.impact.report.proposed_consistent;
   $("impact-export").disabled=locked||!state.impact||(!state.impact.applied&&!freshImpact());
+  $("agent-add").disabled=locked||state.agentDraft.length>=agentLimit||!$("agent-form").hidden;
+  $("agent-id").disabled=locked||!!state.agentEditing;
+  $("matrix-export").disabled=locked||!verifiedMatrix();
+  $("agent-review").disabled=locked||!$("agent-form").hidden||!normalizeProfile(getProfileForm());
+  $("matrix-verify").disabled=locked||!$("agent-form").hidden;
 
 }
 async function request(path, options={}) {
@@ -496,6 +707,7 @@ function renderAdaptive() {
     const status=el("td"), [tone,label]=adaptiveStates[r.state]||["neutral",r.state];
     status.append(pill(tone,label));
     if(r.conflicting_grants)status.append(el("small",r.conflicting_grants+" conflicting grant(s)"));
+    if(r.restricted_grants)status.append(el("small",r.restricted_grants+" restricted by agent controls"));
     const proof=el("td");proof.append(evidenceButton("Rule #"+r.index+" analysis",r));
     row.append(name,verdict,el("td",String(r.matched_grants)),el("td",String(r.effective_grants)),status,proof);
     rules.append(row);
@@ -569,6 +781,7 @@ function renderImpact() {
   }
   const warn=$("impact-warnings");warn.replaceChildren();
   function warning(tone,message){const box=el("div",undefined,"finding "+tone);box.append(el("p",message));warn.append(box);}
+  if(r.proposed_matrix&&!r.proposed_matrix.consistent)warning("fail","Agent matrix contains unexpected policy decisions. Applying is disabled.");
   if(s.proposed_mismatches)warning("fail",s.proposed_mismatches+" draft decisions disagree with the independent expected verdict. Applying is disabled.");
   if(s.current_mismatches)warning("review",s.current_mismatches+" current decisions disagree with the trusted specification.");
   if(s.relaxed)warning("review",s.relaxed+" formerly restricted grant(s) become less restrictive. "+s.newly_allowed+" become Allow. Review whether those read permissions are intended.");
@@ -599,6 +812,16 @@ function renderImpact() {
     row.append(label,values);verification.append(row);
   }
   verification.append(el("p","These are configured verification criteria only. This comparison does not perform or predict any live GitHub read.","footnote"));
+  const agentChanges=$("impact-agents");agentChanges.replaceChildren();
+  if(!r.agent_changes?.length)agentChanges.append(el("p","No registry changes.","empty"));
+  for(const change of r.agent_changes??[]){
+    const row=el("div",undefined,"impact-setting"),name=el("div");
+    name.append(el("strong",change.agent_id),el("p",change.fields.join(" · ")));
+    const values=el("div",undefined,"impact-verdict");
+    const display=a=>a?(a.enabled?"Enabled":"Suspended")+" · "+a.name:"Not registered";
+    values.append(pill("neutral",display(change.current)),el("span","→"),pill("info",display(change.proposed)),evidenceButton("Agent change "+change.agent_id,change));
+    row.append(name,values);agentChanges.append(row);
+  }
   const ruleFindings=$("impact-rule-findings");ruleFindings.replaceChildren();
   for(const [name,findings] of [["Current",r.current_findings],["Draft",r.proposed_findings]]){
     const side=el("div",undefined,"impact-finding-side");
@@ -689,12 +912,17 @@ function renderRows(body, events, empty) {
   }
 }
 function renderAudit() {
+  const agentFilter=$("audit-agent"),selected=agentFilter.value;
+  const ids=[...new Set([...state.profile.agents.map(a=>a.agent_id),...state.events.map(e=>e.request.agent_id)])];
+  agentFilter.replaceChildren();const all=el("option","All agents");all.value="";agentFilter.append(all);
+  for(const id of ids){const opt=el("option",id);opt.value=id;agentFilter.append(opt);}
+  agentFilter.value=ids.includes(selected)?selected:"";
   const term = $("audit-search").value.trim().toLowerCase();
   const verdict = $("audit-verdict").value;
   const source = $("audit-mode").value;
   const events = state.events.filter(e=>{
     const s = [e.request.action,e.request.agent_id,e.request.resource,e.decision.rule_id,e.decision.reason].join(" ").toLowerCase();
-    return (!term || s.includes(term)) && (verdict==="all" || verdict===e.decision.verdict) && (source==="all" || source===mode(e));
+    return (agentFilter.value===""||e.request.agent_id===agentFilter.value) && (!term || s.includes(term)) && (verdict==="all" || verdict===e.decision.verdict) && (source==="all" || source===mode(e));
   });
   $("audit-meta").textContent = state.eventsLoaded ? "Showing "+events.length+" of "+state.events.length+" recent events · newest first · limit 50"+(state.publicDemo?" · temporary session":"") : "Audit history unavailable";
   renderRows($("audit-events"), events, state.eventsLoaded ? "No matching events." : "Audit history unavailable.");
@@ -731,7 +959,7 @@ function renderEvents() {
   const simulation = events.filter(e=>mode(e)==="simulation").length;
   $("activity-modes").textContent = state.eventsLoaded ? (n ? simulation+" simulated · "+(n-simulation)+" enforced · "+events.filter(e=>e.decision.executed).length+" executed" : "No decisions recorded.") : "Audit history unavailable.";
   renderRows($("recent-events"),events.slice(0,6),state.eventsLoaded?"No gateway activity yet.":"Audit history unavailable.");
-  renderAudit();
+  renderAudit();renderAgents();
 }
 async function loadEvents() {
   state.events = await request("/events");
@@ -824,11 +1052,19 @@ $("download-report").addEventListener("click",download);
 $("close-evidence").addEventListener("click",()=>$("evidence-dialog").close());
 $("audit-search").addEventListener("input",renderAudit);
 $("audit-verdict").addEventListener("change",renderAudit);
+$("audit-agent").addEventListener("change",renderAudit);
 $("audit-mode").addEventListener("change",renderAudit);
 document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("click",()=>runScenario(b.dataset.case)));
+$("agent-add").addEventListener("click",()=>openAgentEditor(null));
+$("agent-cancel").addEventListener("click",()=>{closeAgentEditor();lockButtons();});
+$("agent-form").addEventListener("submit",saveAgentEditor);
+$("agent-reset").addEventListener("click",()=>{state.agentDraft=copy(state.profile.agents);closeAgentEditor();agentChanged("Registry draft reset to the active profile.");});
+$("agent-review").addEventListener("click",()=>{location.hash="#settings";if($("profile-form").reportValidity())previewImpact(getProfileForm());});
+$("matrix-verify").addEventListener("click",verifyAgentMatrix);
+$("matrix-export").addEventListener("click",()=>{const m=verifiedMatrix();if(m)downloadJSON(m,"sentinel-agent-matrix-"+m.profile_id+".json");});
 buildPermissionRows();
 showProfileForm();renderImpact();
-$("profile-form").addEventListener("input",()=>{invalidateImpact();lockButtons();});
+$("profile-form").addEventListener("input",()=>{invalidateImpact();if(state.matrix&&!sameProfile(state.matrix.profile,getProfileForm()))state.matrix=null;renderAgents();lockButtons();});
 $("profile-form").addEventListener("change",configChanged);
 $("profile-form").addEventListener("submit",e=>{e.preventDefault();applyProfile(getProfileForm());});
 $("profile-reset").addEventListener("click",()=>loadDraft(copy(defaults)));

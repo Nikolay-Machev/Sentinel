@@ -16,6 +16,7 @@ from .impact import ImpactRequest, ImpactReport, compare_profiles
 from .demo import DemoSessionStore, PublicDemoGuard
 from .demo_evidence import PublicEvidence, load_evidence
 from .models import ActionRequest, Decision, Verdict
+from .matrix import AgentMatrix, build_matrix
 from .policy import PolicyEngine
 from .profiles import PolicyProfile, ProfilePolicy
 from .reports import ReportStore
@@ -28,7 +29,7 @@ PUBLIC_DEMO = _demo_mode == "1"
 PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
-app = FastAPI(title="Sentinel", version="0.9.0")
+app = FastAPI(title="Sentinel", version="0.10.0")
 app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
                    store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -122,6 +123,12 @@ def default_profile() -> PolicyProfile:
 def validate_profile(profile: PolicyProfile) -> PolicyProfile:
     """Validate and normalize a draft, without execution or audit side effects."""
     return profile
+
+
+@app.post("/agents/matrix", response_model=AgentMatrix)
+def agent_matrix(profile: PolicyProfile) -> AgentMatrix:
+    """Inspect exact configured agent/target decisions without tools or audit."""
+    return build_matrix(gateway.policy, profile)
 
 
 @app.post("/policy/impact", response_model=ImpactReport)
