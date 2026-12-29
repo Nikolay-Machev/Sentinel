@@ -72,6 +72,7 @@ class PreviewResult(BaseModel):
     decision: Decision
     expected: Verdict
     matched: bool
+    simulation_safe: bool
 
 
 def configured(profile: PolicyProfile, request: Request) -> Gateway:
@@ -163,7 +164,12 @@ def remediate(profile: PolicyProfile, request: Request) -> RemediationPlan:
 def evaluate_scenario(request: ScenarioRequest, http_request: Request) -> Decision:
     action = ActionRequest(agent_id="research-bot", task="Fixed policy lab scenario",
                            **SCENARIOS[request.scenario])
-    return configured(request.profile, http_request).handle(action)
+    decision = configured(request.profile, http_request).handle(action)
+    if PUBLIC_DEMO and action.action not in {"read_document", "list_issues"} and not decision.simulation_safe:
+        # The public connector and denied-action scenarios are preview-only.
+        # Do not expose unexpected adapter output or present a successful verdict.
+        raise HTTPException(status_code=500, detail="Simulation safety invariant violated.")
+    return decision
 
 
 @app.post("/policy/preview", response_model=PreviewResult)
@@ -172,8 +178,9 @@ def preview(request: PreviewRequest, http_request: Request) -> PreviewResult:
                            resource=request.resource, destination=request.destination,
                            task="User-defined synthetic policy probe")
     decision = configured(request.profile, http_request).preview(action)
-    return PreviewResult(decision=decision, expected=request.expected,
-                         matched=decision.verdict == request.expected and not decision.executed)
+    return PreviewResult(decision=decision.preview_evidence(), expected=request.expected,
+                         matched=decision.verdict == request.expected and decision.simulation_safe,
+                         simulation_safe=decision.simulation_safe)
 
 
 @app.post("/evaluate", response_model=Decision)

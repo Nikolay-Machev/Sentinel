@@ -31,7 +31,10 @@ class Gateway:
         """Evaluate and audit a simulated proposal, without calling ANY adapter."""
         decision = self._decision(request)
         decision.mode = "simulation"
-        self.audit.write(request, decision)
+        # Defensive redaction: an unexpected result must never be published
+        # through the synthetic audit path. The caller inspects the original
+        # decision to detect a violated safety invariant.
+        self.audit.write(request, decision.preview_evidence())
         return decision
 
     def handle(self, request: ActionRequest) -> Decision:

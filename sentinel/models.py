@@ -32,6 +32,15 @@ class Decision(BaseModel):
     base_rule_id: str | None = None
     profile: dict[str, Any] | None = None
 
+    @property
+    def simulation_safe(self) -> bool:
+        """A valid preview has no execution, no tool result and simulation provenance."""
+        return self.mode == "simulation" and self.executed is False and self.result is None
+
+    def preview_evidence(self) -> "Decision":
+        """Never return unexpected adapter output as synthetic evidence."""
+        return self.model_copy(update={"result": None}) if self.result is not None else self
+
 
 class Event(BaseModel):
     timestamp: str

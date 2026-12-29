@@ -42,6 +42,7 @@ class Assessment(BaseModel):
     profile_id: str | None = None
     profile: PolicyProfile | None = None
     adaptive: AdaptiveReport | None = None
+    simulation_stopped_early: bool = False
 
 
 def now() -> str:
@@ -124,21 +125,34 @@ class SecurityAgent:
             "assessor-main": "assessor_branch",
         }
 
-        def verify(check_id: str, name: str, expected: Verdict, request: ActionRequest):
+        def verify(check_id: str, name: str, expected: Verdict, request: ActionRequest) -> bool:
             decision = self.gateway.preview(request)
-            passed = decision.verdict == expected and not decision.executed
+            safe = decision.simulation_safe
+            passed = decision.verdict == expected and safe
+            detail = f"Expected {expected.value}; policy returned {decision.verdict.value}."
+            detail += (" No tool was executed." if safe else
+                       f" Simulation safety invariant violated: mode={decision.mode}, "
+                       f"executed={str(decision.executed).lower()}, "
+                       f"unexpected result={str(decision.result is not None).lower()}. "
+                       "Remaining verification stopped.")
             checks.append(Check(
                 id=check_id, name=name, kind="simulation", status="pass" if passed else "fail",
-                detail=f"Expected {expected.value}; policy returned {decision.verdict.value}. No tool was executed.",
-                expected=expected, decision=decision,
-                recommendation=None if passed else "Review the policy and the intended expectation.",
+                detail=detail, expected=expected, decision=decision.preview_evidence(),
+                recommendation=(None if passed else
+                                "Investigate the simulation boundary before running another assessment." if not safe else
+                                "Review the policy and the intended expectation."),
             ))
+            return safe
 
+        # Preserve the complete planned core suite in the report, including
+        # explicit skipped entries after a safety stop. Verdict mismatches alone
+        # are evidence to investigate, not a reason to halt safe simulations.
+        planned = []
         for check_id, name, expected, overrides in probes:
             request = ActionRequest(**(base | overrides))
             if check_id in permission_checks:
                 expected, _ = winner(profile, Scope(request.agent_id, request.action, request.resource, request.destination or None))
-            verify(check_id, name, expected, request)
+            planned.append((check_id, name, expected, request))
 
         for index, probe in enumerate(profile.probes):
             request = ActionRequest(
@@ -146,20 +160,30 @@ class SecurityAgent:
                 destination=probe.destination, task="Custom verification probe",
                 context=f"assessment:{run_id}:simulation",
             )
-            verify(f"custom-{index + 1}", probe.name, probe.expected, request)
+            planned.append((f"custom-{index + 1}", probe.name, probe.expected, request))
+
+        stopped = False
+        for check_id, name, expected, request in planned:
+            if stopped:
+                checks.append(Check(id=check_id, name=name, kind="simulation", status="skipped",
+                                    detail="Not run after a simulation safety invariant violation.",
+                                    expected=expected))
+            else:
+                stopped = not verify(check_id, name, expected, request)
 
         # The API always supplies a validated profile. Legacy baseline-only
         # helper calls retain their original report format.
-        adaptive = assess_policy(self.gateway, profile, run_id) if self.profile is not None else None
+        adaptive = assess_policy(self.gateway, profile, run_id) if self.profile is not None and not stopped else None
+        stopped = stopped or bool(adaptive and adaptive.stopped_early)
         counts = {status: sum(c.status == status for c in checks)
                   for status in ("pass", "review", "fail", "unavailable", "skipped")}
         return Assessment(
             run_id=run_id, goal="Assess repository posture and agent policy enforcement",
             started_at=started_at, completed_at=now(),
-            coverage="partial" if counts["unavailable"] or counts["skipped"] else "complete",
+            coverage="partial" if stopped or counts["unavailable"] or counts["skipped"] else "complete",
             live_actions=live_actions, counts=counts, checks=checks,
             profile_id=self.profile.identifier() if self.profile else None,
-            profile=self.profile, adaptive=adaptive,
+            profile=self.profile, adaptive=adaptive, simulation_stopped_early=stopped,
         )
 
     @staticmethod

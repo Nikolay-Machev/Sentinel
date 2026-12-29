@@ -89,6 +89,7 @@ class AdaptiveProbe(BaseModel):
     expected: Verdict
     decision: Decision
     matched: bool
+    simulation_safe: bool | None = None
 
 
 class AdaptiveReport(BaseModel):
@@ -335,18 +336,20 @@ def assess_policy(gateway: Gateway, profile: PolicyProfile, run_id: str) -> Adap
         request = candidate.scope.request(run_id)
         expected, _ = winner(profile, candidate.scope)
         decision = gateway.preview(request)
-        simulation_safe = decision.mode == "simulation" and not decision.executed
+        simulation_safe = decision.simulation_safe
         matched = simulation_safe and decision.verdict == expected
         probes.append(AdaptiveProbe(id=probe_id, category=candidate.category,
                                     rationale=candidate.rationale, rule_index=candidate.rule_index,
                                     parent_probe=candidate.parent_probe, request=request,
-                                    expected=expected, decision=decision, matched=matched))
+                                    expected=expected, decision=decision.preview_evidence(), matched=matched,
+                                    simulation_safe=simulation_safe))
         if not matched:
             findings.append(AdaptiveFinding(
                 id=f"{probe_id}-mismatch", severity="fail",
                 title="Adaptive verification mismatch" if simulation_safe else "Simulation safety invariant violated",
                 detail=f"Expected {expected.value}; observed {decision.verdict.value}. "
-                       f"Mode: {decision.mode}; executed: {str(decision.executed).lower()}.",
+                       f"Mode: {decision.mode}; executed: {str(decision.executed).lower()}; "
+                       f"unexpected result: {str(decision.result is not None).lower()}.",
                 recommendation="Inspect the matched rule and trusted baseline. Do not deploy policy changes "
                                "until this discrepancy is understood and re-tested.",
                 rule_indices=[candidate.rule_index] if candidate.rule_index else [],
