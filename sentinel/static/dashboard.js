@@ -21,33 +21,92 @@ const permissionFields = [
   ["assessor_branch","sentinel-assessor","Assessment branch read","repo/sentinel/branches/main"]
 ];
 const defaults = {
-  document_read:"allow",issue_read:"allow",github_read:"allow",assessor_repository:"allow",assessor_branch:"allow",
-  inspect_repository:true,inspect_branch:true,unprotected_branch:"review"
+  name:"Balanced",document_read:"allow",issue_read:"allow",github_read:"allow",assessor_repository:"allow",assessor_branch:"allow",
+  inspect_repository:true,inspect_branch:true,unprotected_branch:"review",archived_repository:"review",rules:[],probes:[]
+};
+const presets = {
+  balanced: defaults,
+  strict: {...defaults,name:"Strict review",document_read:"review",issue_read:"review",github_read:"review",
+    unprotected_branch:"fail",archived_repository:"fail"},
+  simulation: {...defaults,name:"Simulation only",document_read:"block",issue_read:"block",github_read:"block",
+    assessor_repository:"block",assessor_branch:"block",inspect_repository:false,inspect_branch:false}
 };
 const profileKey = "sentinel.profile.v1";
-function validProfile(p) {
-  return p && typeof p === "object"
-    && permissionFields.every(([key])=>["allow","review","block"].includes(p[key]))
-    && typeof p.inspect_repository==="boolean" && typeof p.inspect_branch==="boolean"
-    && (!p.inspect_branch || p.inspect_repository) && ["review","fail"].includes(p.unprotected_branch);
+const savedKey = "sentinel.saved-profiles.v2";
+const MAX_ITEMS=10, MAX_SAVED=8;
+const copy=p=>JSON.parse(JSON.stringify(p));
+const verdicts=["allow","review","block"];
+const editorFields={
+  rules:[
+    ["name","Rule name",60],["agent","Agent pattern",128],["action","Action pattern",128],
+    ["resource","Resource pattern",250],["verdict","Decision",verdicts]
+  ],
+  probes:[
+    ["name","Test name",60],["agent_id","Agent ID",128],["action","Action",128],
+    ["resource","Resource",250],["destination","Destination (optional)",250],["expected","Expected verdict",verdicts]
+  ]
+};
+function normalizeProfile(raw) {
+  if (!raw || typeof raw!=="object" || Array.isArray(raw)) return null;
+  const p={...copy(defaults),...raw};
+  if (Object.keys(raw).some(k=>!Object.hasOwn(defaults,k))) return null;
+  if (typeof p.name!=="string" || !p.name.trim() || p.name.length>60 ||
+      !permissionFields.every(([k])=>verdicts.includes(p[k])) ||
+      typeof p.inspect_repository!=="boolean" || typeof p.inspect_branch!=="boolean" ||
+      (p.inspect_branch&&!p.inspect_repository) ||
+      !["review","fail"].includes(p.unprotected_branch)||!["review","fail"].includes(p.archived_repository)) return null;
+  for (const kind of ["rules","probes"]) {
+    if (!Array.isArray(p[kind])||p[kind].length>MAX_ITEMS) return null;
+    const fields=editorFields[kind];
+    for (const item of p[kind]) {
+      if (!item||typeof item!=="object"||Array.isArray(item)||Object.keys(item).some(k=>!fields.some(([field])=>field===k))) return null;
+      for (const [key,,limit] of fields) {
+        const v=item[key];
+        if (Array.isArray(limit)) {if(!limit.includes(v))return null;}
+        else if (key==="destination" && (v===null||v===undefined||v==="")) continue;
+        else if(typeof v!=="string"||!v.trim()||v.length>limit) return null;
+        if(kind==="rules"&&["agent","action","resource"].includes(key) && v.slice(0,-1).includes("*")) return null;
+      }
+    }
+  }
+  return p;
 }
 function readProfile() {
+  try {return normalizeProfile(JSON.parse(localStorage.getItem(profileKey))) || copy(defaults);} catch {}
+  return copy(defaults);
+}
+function readLibrary() {
   try {
-    const p=JSON.parse(localStorage.getItem(profileKey));
-    if (validProfile(p)) return Object.fromEntries(Object.keys(defaults).map(k=>[k,p[k]]));
+    const raw=JSON.parse(localStorage.getItem(savedKey));
+    if(Array.isArray(raw))return raw.map(normalizeProfile).filter(Boolean).slice(0,MAX_SAVED);
   } catch {}
-  return {...defaults};
+  return [];
 }
 state.profile=readProfile();
+state.library=readLibrary();
+function canonical(v) {
+  if(Array.isArray(v)) return v.map(canonical);
+  if(v&&typeof v==="object")return Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])]));
+  return v;
+}
 function sameProfile(a,b) {
-  return !!a && !!b && Object.keys(defaults).every(k=>a[k]===b[k]);
+  const left=normalizeProfile(a),right=normalizeProfile(b);
+  return !!left&&!!right&&JSON.stringify(canonical(left))===JSON.stringify(canonical(right));
+}
+function matches(value,pattern) {return pattern.endsWith("*")?value.startsWith(pattern.slice(0,-1)):value===pattern;}
+function expectedScenario(field,action,resource) {
+  const rule=state.profile.rules.find(r=>matches("research-bot",r.agent)&&matches(action,r.action)&&matches(resource,r.resource));
+  return rule?rule.verdict:state.profile[field];
 }
 function summaryProfile() {
-  const permissions=permissionFields.filter(([k])=>state.profile[k]!=="allow").length;
   const checks=Number(state.profile.inspect_repository)+Number(state.profile.inspect_branch);
-  $("active-profile-summary").textContent=(sameProfile(state.profile,defaults)?"Default configuration":"Custom configuration")+" · "+checks+"/2 live checks · "+permissions+" restricted permissions";
-  for (const [id,key] of [["safe","document_read"],["issues","issue_read"],["github","github_read"]]) {
-    const verdict=state.profile[key];
+  $("active-profile-summary").textContent=state.profile.name+" · "+checks+"/2 live checks · "+state.profile.rules.length+" custom rules · "+state.profile.probes.length+" custom tests";
+  $("profile-current").textContent=state.profile.name+" active";
+  for (const [id,key,action,resource] of [
+    ["safe","document_read","read_document","docs/research-notes"],
+    ["issues","issue_read","list_issues","repo/demo"],
+    ["github","github_read","read_repository","repo/sentinel"]]) {
+    const verdict=expectedScenario(key,action,resource);
     setPill("expected-"+id,verdict,"Expected "+verdict);
   }
 }
@@ -58,41 +117,150 @@ function buildPermissionRows() {
     const perm=el("td");perm.append(el("strong",name),el("small",resource));
     const select=el("select");
     select.id="permission-"+key; select.setAttribute("aria-label",agent+" "+name+" verdict");
-    for (const v of ["allow","review","block"]) {
+    for (const v of verdicts) {
       const opt=el("option",labels[v]);opt.value=v;select.append(opt);
     }
     const control=el("td");control.append(select);
     row.append(el("td",agent),perm,control);tbody.append(row);
   }
 }
-function showProfileForm() {
-  for (const [key] of permissionFields) $("permission-"+key).value=state.profile[key];
-  $("inspect-repository").checked=state.profile.inspect_repository;
-  $("inspect-branch").checked=state.profile.inspect_branch;
-  $("unprotected-branch").value=state.profile.unprotected_branch;
-  lockButtons();summaryProfile();
+function editorContainer(kind){return $(kind==="rules"?"rule-editor":"verification-editor");}
+function readEditor(kind) {
+  return [...editorContainer(kind).querySelectorAll(".editor-item")].map(row=>{
+    const item={};
+    for (const input of row.querySelectorAll("[data-field]")) {
+      item[input.dataset.field]=input.value.trim();
+      if(input.dataset.field==="destination"&&!item.destination)item.destination=null;
+    }
+    return item;
+  });
+}
+function editorAction(kind,index,action) {
+  const values=readEditor(kind);
+  if(action==="remove")values.splice(index,1);
+  if(action==="up"&&index>0)[values[index-1],values[index]]=[values[index],values[index-1]];
+  if(action==="down"&&index<values.length-1)[values[index],values[index+1]]=[values[index+1],values[index]];
+  drawEditor(kind,values);configChanged();
+}
+function drawEditor(kind,values) {
+  const container=editorContainer(kind);container.replaceChildren();
+  if(!values.length)container.append(el("p",kind==="rules"?"No custom rules. The fallback permissions apply.":"No custom tests. The built-in verification suite still runs.","empty"));
+  values.forEach((item,index)=>{
+    const card=el("div",undefined,"editor-item");
+    const header=el("div",undefined,"editor-head");
+    const controls=el("div",undefined,"compact-actions");
+    for(const [action,title] of [["up","↑ Move up"],["down","↓ Move down"],["remove","Remove"]]) {
+      const b=el("button",title,"secondary "+(action==="remove"?"remove-item":""));
+      b.type="button";b.dataset.editorAction=action;
+      b.dataset.edge=String((action==="up"&&index===0)||(action==="down"&&index===values.length-1));
+      b.addEventListener("click",()=>editorAction(kind,index,action));controls.append(b);
+    }
+    header.append(el("strong",(kind==="rules"?"Rule ":"Test ")+(index+1)),controls);
+    const grid=el("div",undefined,"editor-fields");
+    for (const [key,title,limit] of editorFields[kind]) {
+      const label=el("label",undefined,"setting-field");label.append(el("span",title));
+      const input=el(Array.isArray(limit)?"select":"input");
+      if(Array.isArray(limit))for(const v of limit){const option=el("option",labels[v]);option.value=v;input.append(option);}
+      else {input.maxLength=limit;input.required=key!=="destination";}
+      input.dataset.field=key;
+      input.value=item[key]??"";
+      label.append(input);grid.append(label);
+    }
+    card.append(header,grid);container.append(card);
+  });
+  $(kind==="rules"?"rule-count":"probe-count").textContent=values.length+" / "+MAX_ITEMS+(kind==="rules"?" rules":" tests");
+}
+function addEditor(kind) {
+  const values=readEditor(kind);
+  if(values.length>=MAX_ITEMS)return;
+  values.push(kind==="rules"?{name:"Review research notes",agent:"research-bot",action:"read_document",resource:"docs/research-notes",verdict:"review"}:
+    {name:"Unknown tool denied",agent_id:"research-bot",action:"unknown_tool",resource:"docs/research-notes",destination:null,expected:"block"});
+  drawEditor(kind,values);configChanged();
+}
+function renderLibrary() {
+  const select=$("saved-profiles");const old=select.value;select.replaceChildren();
+  if(!state.library.length){const option=el("option","No saved profiles");option.value="";select.append(option);}
+  for(const [i,p] of state.library.entries()){const option=el("option",p.name);option.value=String(i);select.append(option);}
+  if([...select.options].some(o=>o.value===old))select.value=old;
+}
+function showProfileForm(p=state.profile) {
+  $("profile-name").value=p.name;
+  for (const [key] of permissionFields) $("permission-"+key).value=p[key];
+  $("inspect-repository").checked=p.inspect_repository;
+  $("inspect-branch").checked=p.inspect_branch;
+  $("unprotected-branch").value=p.unprotected_branch;
+  $("archived-repository").value=p.archived_repository;
+  drawEditor("rules",p.rules);drawEditor("probes",p.probes);
+  renderLibrary();lockButtons();summaryProfile();
 }
 function getProfileForm() {
-  const p={...defaults};
+  const p=copy(defaults);
+  p.name=$("profile-name").value.trim();
   for (const [key] of permissionFields) p[key]=$("permission-"+key).value;
   p.inspect_repository=$("inspect-repository").checked;
   p.inspect_branch=p.inspect_repository && $("inspect-branch").checked;
   p.unprotected_branch=$("unprotected-branch").value;
+  p.archived_repository=$("archived-repository").value;
+  p.rules=readEditor("rules");p.probes=readEditor("probes");
   return p;
 }
+function persistLibrary() {
+  try {localStorage.setItem(savedKey,JSON.stringify(state.library));return true;}catch{return false;}
+}
 function storeProfile(p) {
-  if (!validProfile(p)) return;
-  state.profile=p;
-  let persisted=true;
-  try {localStorage.setItem(profileKey,JSON.stringify(p));} catch {persisted=false;}
+  const normalized=normalizeProfile(p);
+  if (!normalized) throw new Error("Profile format is invalid.");
+  state.profile=normalized;
+  let persisted=true,saved=true;
+  try {localStorage.setItem(profileKey,JSON.stringify(normalized));} catch {persisted=false;}
+  const index=state.library.findIndex(x=>x.name===normalized.name);
+  if(index>=0)state.library[index]=copy(normalized);
+  else if(state.library.length<MAX_SAVED)state.library.push(copy(normalized));
+  else saved=false;
+  if(saved)saved=persistLibrary();
   showProfileForm();
-  $("profile-status").textContent=persisted?"Configuration applied and saved in this browser.":"Configuration applied for this page; browser storage unavailable.";
+  $("profile-status").textContent=persisted?(saved?"Configuration applied and named profile saved.":"Configuration applied. Profile library is full or unavailable; export JSON for reuse."):"Configuration applied for this page; browser storage unavailable.";
   renderReport();
 }
 function configChanged() {
   if (!$("inspect-repository").checked) $("inspect-branch").checked=false;
   lockButtons();
   $("profile-status").textContent="Unsaved changes. Apply configuration to use them in assessments and policy tests.";
+}
+async function validateDraft(p) {
+  const r=await fetch("/policy/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
+  if(!r.ok){
+    if(r.status===422){
+      const result=await r.json();
+      const first=result.detail?.[0];
+      throw new Error(first?.loc?.slice(1).join(" → ")+": "+(first?.msg||"Invalid settings."));
+    }
+    throw new Error("Validation failed (HTTP "+r.status+").");
+  }
+  return r.json();
+}
+async function applyProfile(p) {
+  if(state.busy||state.refreshing)return;
+  state.busy=true;lockButtons();
+  try {storeProfile(await validateDraft(p));}
+  catch(e){$("profile-status").textContent="Not applied: "+e.message;}
+  finally{state.busy=false;lockButtons();}
+}
+function loadDraft(p) {
+  showProfileForm(copy(p));
+  $("profile-status").textContent="Loaded into the editor. Review and apply configuration to activate it.";
+}
+async function importProfile(file) {
+  if(!file||state.busy||state.refreshing)return;
+  if(file.size>65536){$("profile-status").textContent="Profile file is too large (64 KB maximum).";return;}
+  state.busy=true;lockButtons();
+  try {const raw=JSON.parse(await file.text());loadDraft(await validateDraft(raw));}
+  catch(e){$("profile-status").textContent="Import rejected: "+e.message;}
+  finally{$("profile-import").value="";state.busy=false;lockButtons();}
+}
+function downloadJSON(value,filename) {
+  const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));
+  const a=el("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function el(tag, text, cls) {
   const element = document.createElement(tag);
@@ -138,6 +306,12 @@ function lockButtons() {
   document.querySelectorAll(".scenario-button, #profile-form button, #profile-form input, #profile-form select, #probe-form button, #probe-form input, #probe-form select").forEach(b => {b.disabled=locked;});
   $("inspect-branch").disabled=locked || !$("inspect-repository").checked;
   $("unprotected-branch").disabled=locked || !$("inspect-branch").checked;
+  $("archived-repository").disabled=locked || !$("inspect-repository").checked;
+  $("add-rule").disabled=locked || editorContainer("rules").querySelectorAll(".editor-item").length>=MAX_ITEMS;
+  $("add-probe").disabled=locked || editorContainer("probes").querySelectorAll(".editor-item").length>=MAX_ITEMS;
+  $("saved-load").disabled=locked || !state.library.length;
+  $("saved-delete").disabled=locked || !state.library.length;
+  document.querySelectorAll("[data-edge=true]").forEach(b=>{b.disabled=true;});
 }
 async function request(path, options={}) {
   const r = await fetch(path, {cache:"no-store", ...options});
@@ -168,7 +342,7 @@ function renderReport() {
   $("download-report").disabled = !r;
   $("report-profile").hidden = !r;
   if (r) {
-    $("report-profile-meta").textContent=r.profile_id ? "Report profile: "+r.profile_id+(sameProfile(r.profile,state.profile)?" · matches current configuration":" · different from current configuration") : "Report predates configurable profiles.";
+    $("report-profile-meta").textContent=r.profile_id ? "Report profile: "+(r.profile?.name||"Unnamed")+" · "+r.profile_id+(sameProfile(r.profile,state.profile)?" · matches current configuration":" · different from current configuration") : "Report predates configurable profiles.";
     $("report-profile-view").hidden=!r.profile;
   }
   for (const k of ["pass","review","fail"]) $("count-"+k).textContent = r ? r.counts[k] : "—";
@@ -362,9 +536,7 @@ async function runProbe(event) {
 }
 function download() {
   if (!state.report) return;
-  const url=URL.createObjectURL(new Blob([JSON.stringify(state.report,null,2)],{type:"application/json"}));
-  const a=el("a"); a.href=url; a.download="sentinel-assessment-"+state.report.run_id+".json";
-  document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+  downloadJSON(state.report,"sentinel-assessment-"+state.report.run_id+".json");
 }
 window.addEventListener("hashchange", navigate);
 $("refresh-button").addEventListener("click",refresh);
@@ -378,8 +550,20 @@ document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("cli
 buildPermissionRows();
 showProfileForm();
 $("profile-form").addEventListener("change",configChanged);
-$("profile-form").addEventListener("submit",e=>{e.preventDefault();if(!state.busy&&!state.refreshing)storeProfile(getProfileForm());});
-$("profile-reset").addEventListener("click",()=>{if(!state.busy&&!state.refreshing)storeProfile({...defaults});});
+$("profile-form").addEventListener("submit",e=>{e.preventDefault();applyProfile(getProfileForm());});
+$("profile-reset").addEventListener("click",()=>applyProfile(copy(defaults)));
+$("preset-load").addEventListener("click",()=>loadDraft(presets[$("profile-preset").value]));
+$("saved-load").addEventListener("click",()=>{const p=state.library[Number($("saved-profiles").value)];if(p)loadDraft(p);});
+$("saved-delete").addEventListener("click",()=>{
+  const i=Number($("saved-profiles").value);
+  if(!state.library[i])return;
+  state.library.splice(i,1);persistLibrary();renderLibrary();lockButtons();
+  $("profile-status").textContent="Removed from local library; active configuration is unchanged.";
+});
+$("profile-export").addEventListener("click",()=>downloadJSON(state.profile,"sentinel-profile-"+state.profile.name.replace(/[^a-zA-Z0-9_-]+/g,"-")+".json"));
+$("profile-import").addEventListener("change",e=>importProfile(e.target.files[0]));
+$("add-rule").addEventListener("click",()=>addEditor("rules"));
+$("add-probe").addEventListener("click",()=>addEditor("probes"));
 $("report-profile-view").addEventListener("click",()=>{if(state.report?.profile)evidence("Assessment configuration",state.report.profile);});
 $("probe-form").addEventListener("submit",runProbe);
 navigate(); refresh();

@@ -10,7 +10,7 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Execution gating:** only approved operations reach the allowlisted tool adapters.
 - **Audit trail:** every decision is written to local JSONL.
 - **Security dashboard:** overview of actual recorded decisions, assessment results and findings, fixed and custom policy scenarios, searchable audit events, and downloadable assessment evidence.
-- **Configurable security profiles:** restrict five existing read permissions to allow, review or block; choose live verification checks and branch-protection severity.
+- **Customizable security profiles:** choose live verification and finding severity, set fallback permissions, author prioritized rules and custom verification suites, and save/import/export named profiles.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
 - **Automated tests:** security decisions, fail-closed behaviour, and API validation.
@@ -59,7 +59,7 @@ Choose **Run assessment** in the dashboard or invoke:
 curl -s -X POST http://127.0.0.1:8000/assess
 ```
 
-The agent verifies repository metadata, then checks the protection indicator for `main` only if live metadata confirms that branch is the default and the repository is not archived. Missing evidence is reported as unavailable or skipped, never substituted with fake data. Next it previews thirteen fixed policy probes, including all five configurable read permissions, prohibited export, privilege escalation, and attempts to exceed the assessor's own scope.
+The agent verifies repository metadata, then checks the protection indicator for `main` only if live metadata confirms that branch is the default and the repository is not archived. Missing evidence is reported as unavailable or skipped, never substituted with fake data. Next it previews thirteen fixed policy probes, including all five configurable read permissions, prohibited export, privilege escalation, and attempts to exceed the assessor's own scope. A profile may extend the suite with up to ten custom expectations.
 
 Every preview is explicitly marked as a simulation and never reaches a tool adapter, even if the policy is misconfigured. Each decision has a matching audit event and a run identifier in its context. The structured report contains check outcomes and recommendations rather than a numerical risk score. GitHub's protection indicator alone cannot establish that all security controls are configured.
 
@@ -69,15 +69,25 @@ Assessments run on demand, one at a time per application process, with at most t
 
 ## Configure verification and decisions
 
-Open **Configuration** in the dashboard. Enable or disable live repository and branch checks; choose whether missing branch protection is a review finding or a failed check. Branch verification depends on repository verification. Disabled checks are clearly skipped with partial coverage rather than passed. The synthetic safety probes always run.
+Open **Configuration** in the dashboard. Enable or disable live repository and branch checks; choose whether missing branch protection or an archived repository is a review finding or a failed check. Branch verification depends on repository verification. Disabled checks are clearly skipped with partial coverage rather than passed. The synthetic safety probes always run.
 
-Set the verdict for each of the five existing read permissions: synthetic document access, synthetic issue listing, the research bot's GitHub read, and the assessor's repository and branch reads. **Review** and **Block** never execute a tool. The fixed read-only ceiling and base policy are evaluated before profile restrictions: profiles cannot broaden existing grants, change the trusted YAML, approve an unknown identity or resource, or add write/export operations.
+Set the fallback verdict for each of the five existing read permissions: synthetic document access, synthetic issue listing, the research bot's GitHub read, and the assessor's repository and branch reads. **Review** and **Block** never execute a tool. The fixed read-only ceiling and base policy are evaluated before profile restrictions: profiles cannot broaden existing grants, change the trusted YAML, approve an unknown identity or resource, or add write/export operations.
+
+### Custom rules and policy priority
+
+Create up to ten named rules with agent, action and resource predicates. Predicate matching is exact or a single trailing `*` prefix wildcard (including `*` for any value). The first matching custom rule takes priority over the fallback permission; move rules up or down to control precedence. A custom Allow can select an otherwise restricted read **only if** the trusted baseline and independent read-only ceiling already permit the exact identity, action and resource with no external destination. No user-defined rule can grant a new capability. Review and Block still never execute.
+
+Add up to ten custom verification tests to the profile, each with an independently specified expected verdict. They are run alongside all thirteen mandatory simulations; an expectation mismatch fails the check, even when the policy correctly denies an unsafe proposal. Custom probes always run through the preview path and cannot call an adapter.
+
+### Reusable profiles
+
+Choose the Balanced, Strict review, or Simulation only preset as a starting point. Name and apply a profile to store it in the local library (up to eight named configurations). Export the active profile as JSON, or import a JSON file to the editor. Loading/importing never applies a policy automatically. The server validates drafts without executing or auditing a tool call, and settings are validated again on every use.
 
 **Apply configuration** stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
 
 In **Policy lab**, a custom verification probe lets you modify agent ID, action, resource, destination, and expected verdict. It is always a non-executing simulation, even if its result is Allow. Use synthetic input only, as the request is recorded in the private log.
 
-API: `GET /policy/default` returns the defaults, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
+API: `GET /policy/default` returns the defaults, `POST /policy/validate` validates and normalizes a draft without execution, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
 
 ## Architecture
 
@@ -113,4 +123,4 @@ The Python .gitignore protects local environment files; never publish credential
 
 ## Status
 
-**Phase 5:** adds request-scoped security profiles, custom verification probes, and configurable assessment criteria. Public-demo hardening and deployment verification remain required.
+**Phase 6:** adds ordered custom rules, reusable named profiles and a user-defined verification suite. Public-demo hardening and deployment verification remain required.

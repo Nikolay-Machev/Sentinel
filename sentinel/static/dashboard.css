@@ -156,3 +156,18 @@ dialog pre {margin:16px;max-height:65vh}
 .probe-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 #probe-run{justify-self:start}
 @media(max-width:560px){.profile-strip,.config-actions{align-items:flex-start;flex-direction:column}.profile-strip a{white-space:normal}.locked-grid,.probe-grid{grid-template-columns:1fr}.config-actions>div{width:100%}.config-actions>div .primary,.config-actions>div .secondary{width:100%}}
+
+.profile-workspace-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.compact-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.editor-list{display:grid;gap:12px}
+.editor-item{background:#142033;border:1px solid var(--line);border-radius:8px;padding:13px;display:grid;gap:12px;min-width:0}
+.editor-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.editor-head strong{font-size:13px;color:var(--text);font-weight:650}
+.editor-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.editor-head .compact-actions button{padding:5px 9px;font-size:11px}
+.editor-head .compact-actions .remove-item{color:var(--bad)}
+.caption-text{font-size:11px;color:var(--muted)}
+.editor-list .empty{padding:15px;border:1px dashed #33465e;border-radius:6px}
+#profile-import{font-size:11px}
+#profile-import::file-selector-button{background:#23344b;color:var(--text);border:0;border-radius:4px;padding:5px 8px;margin-right:7px}
+@media(max-width:560px){.profile-workspace-grid,.editor-fields{grid-template-columns:1fr}.editor-head{align-items:flex-start;flex-direction:column}}

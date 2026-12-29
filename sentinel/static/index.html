@@ -28,7 +28,7 @@
         <div class="integration-icon" aria-hidden="true">GH</div>
         <div><strong>GitHub connector</strong><span id="connector-state">Not checked yet</span></div>
       </div>
-      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.5</span></div>
+      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.6</span></div>
     </div>
   </aside>
   <main id="main" class="main" tabindex="-1">
@@ -85,24 +85,56 @@
       <section id="view-settings" class="view" hidden aria-labelledby="page-title">
         <form id="profile-form">
           <article class="panel">
+            <div class="panel-header"><div><h2>Profile workspace</h2><p>Build, save, and reuse policies in this browser.</p></div><span class="pill info" id="profile-current">Balanced active</span></div>
+            <div class="config-body">
+              <div class="profile-workspace-grid">
+                <label class="setting-field">Profile name<input id="profile-name" maxlength="60" required value="Balanced"></label>
+                <label class="setting-field">Start from a preset<select id="profile-preset"><option value="balanced">Balanced</option><option value="strict">Strict review</option><option value="simulation">Simulation only</option></select></label>
+                <div class="setting-field"><span>Saved profiles</span><select id="saved-profiles" aria-label="Saved profiles"></select><div class="compact-actions"><button type="button" class="secondary small" id="saved-load">Load</button><button type="button" class="secondary small" id="saved-delete">Remove saved</button></div></div>
+                <div class="setting-field"><span>Import / export</span><input id="profile-import" type="file" accept=".json,application/json" aria-label="Import profile JSON"><button type="button" class="secondary small" id="profile-export">Export active JSON</button></div>
+              </div>
+              <div class="compact-actions"><button type="button" class="secondary" id="preset-load">Load preset into editor</button></div>
+              <p class="footnote">Applying saves the named profile locally. Loading a preset, saved profile or JSON file only changes the editor until you apply it. Use synthetic data only.</p>
+            </div>
+          </article>
+          <article class="panel">
             <div class="panel-header"><div><h2>Verification parameters</h2><p>Choose the live checks the assessment agent performs.</p></div><span class="pill info">On demand</span></div>
             <div class="config-body">
               <label class="toggle-row"><input type="checkbox" id="inspect-repository" checked><span><strong>Verify repository identity</strong><small>Read public Sentinel repository metadata via the GitHub connector.</small></span></label>
               <label class="toggle-row"><input type="checkbox" id="inspect-branch" checked><span><strong>Verify main branch protection</strong><small>Requires successful repository verification. Skipped checks are shown as partial coverage.</small></span></label>
-              <label class="setting-field">If main is not protected<select id="unprotected-branch"><option value="review">Flag for review</option><option value="fail">Fail the check</option></select></label>
+              <div class="profile-workspace-grid">
+                <label class="setting-field">If main is not protected<select id="unprotected-branch"><option value="review">Flag for review</option><option value="fail">Fail the check</option></select></label>
+                <label class="setting-field">If repository is archived<select id="archived-repository"><option value="review">Flag for review</option><option value="fail">Fail the check</option></select></label>
+              </div>
               <p class="footnote">Policy safety checks always run as simulations. No live writes are supported.</p>
             </div>
           </article>
           <article class="panel">
-            <div class="panel-header"><div><h2>Decision parameters</h2><p>Set the verdict for each existing read permission.</p></div><span class="pill neutral">Restrictive profile</span></div>
+            <div class="panel-header"><div><h2>Decision parameters</h2><p>Set fallback verdicts for the five existing read permissions.</p></div><span class="pill neutral">Restrictive profile</span></div>
             <div class="table-scroll"><table class="permission-table"><thead><tr><th>Agent</th><th>Permission / resource</th><th>Verdict</th></tr></thead><tbody id="permission-rows"></tbody></table></div>
-            <div class="config-body"><p class="footnote">Allow = execute an approved read; review = hold without execution; block = deny. These rules cannot expand the baseline permissions.</p></div>
+            <div class="config-body"><p class="footnote">Allow = execute an approved read; review = hold without execution; block = deny. A matching custom rule takes priority over these fallback verdicts. Neither can expand the baseline permissions.</p></div>
+          </article>
+          <article class="panel">
+            <div class="panel-header"><div><h2>Custom decision rules</h2><p>First matching rule wins, after the fixed baseline security checks.</p></div><button type="button" class="secondary small" id="add-rule">+ Add rule</button></div>
+            <div class="config-body">
+              <p class="footnote">Match an exact agent, action, or resource; use one trailing * as a prefix wildcard. Rules can allow, hold for review, or block only baseline-permitted reads. Order matters.</p>
+              <div id="rule-editor" class="editor-list"></div>
+              <span class="caption-text" id="rule-count">0 / 10 rules</span>
+            </div>
+          </article>
+          <article class="panel">
+            <div class="panel-header"><div><h2>Custom verification suite</h2><p>Save your own test cases and expected decisions for every assessment.</p></div><button type="button" class="secondary small" id="add-probe">+ Add test</button></div>
+            <div class="config-body">
+              <p class="footnote">These tests extend the 13 built-in tests, never execute tools, and fail when the actual verdict differs from your expectation.</p>
+              <div id="verification-editor" class="editor-list"></div>
+              <span class="caption-text" id="probe-count">0 / 10 tests</span>
+            </div>
           </article>
           <article class="panel">
             <div class="panel-header"><div><h2>Locked security boundaries</h2><p>These cannot be changed through a profile.</p></div><span class="pill bad">Always enforced</span></div>
             <div class="locked-grid"><div><strong>External export</strong><span>Blocked</span></div><div><strong>Administrative operations</strong><span>Blocked</span></div><div><strong>Unknown identities or resources</strong><span>Default deny</span></div><div><strong>Arbitrary tools or destinations</strong><span>Default deny</span></div></div>
           </article>
-          <div class="config-actions"><p id="profile-status" role="status">Settings are stored in this browser and sent with each dashboard request.</p><div><button type="button" class="secondary" id="profile-reset">Reset defaults</button><button type="submit" class="primary" id="profile-save">Apply configuration</button></div></div>
+          <div class="config-actions"><p id="profile-status" role="status">Settings are stored in this browser and sent with each dashboard request. Apply changes to make them active.</p><div><button type="button" class="secondary" id="profile-reset">Reset defaults</button><button type="submit" class="primary" id="profile-save">Apply configuration</button></div></div>
         </form>
       </section>
 
