@@ -1,10 +1,11 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[]};
+const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[], remediation:null};
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
+  remediation: ["REMEDIATION", "Remediation", "Review specific, independently verified policy fixes and evidence-based follow-up actions."],
   agents: ["AGENT MANAGEMENT", "Agents & permissions", "Register identities, manage lifecycle, and inspect effective resource permissions."],
   settings: ["POLICY CONFIGURATION", "Verification & decision settings", "Customize the assessment criteria and restrict existing read permissions."],
   policy: ["POLICY ENFORCEMENT", "Policy lab", "Evaluate fixed or custom tool-call scenarios using your configuration."],
@@ -215,6 +216,136 @@ function addEditor(kind) {
     {name:"Unknown tool denied",agent_id:"research-bot",action:"unknown_tool",resource:"docs/research-notes",destination:null,expected:"block"});
   drawEditor(kind,values);configChanged();
 }
+function remediationFresh(){
+  return !!state.remediation&&sameProfile(state.remediation.plan.source_profile,state.profile);
+}
+function canStageRemediation(){
+  return remediationFresh()&&sameProfile(getProfileForm(),state.profile)&&$("agent-form").hidden&&!state.busy&&!state.refreshing;
+}
+function updateRemediationControls(){
+  const locked=state.busy||state.refreshing;
+  $("remediation-generate").disabled=locked;
+  $("remediation-export").disabled=locked||!remediationFresh();
+  const canStage=canStageRemediation();
+  for(const b of document.querySelectorAll("[data-remediation-stage]"))b.disabled=!canStage;
+  $("remediation-stage-note").textContent=remediationFresh()&&!sameProfile(getProfileForm(),state.profile)?
+    "Another draft is open. Apply or discard that draft before staging a recommendation.":
+    !$("agent-form").hidden?"Finish or cancel the agent editor before staging a recommendation.":
+    "Each fix is an independent alternative. Stage and review one at a time.";
+  for(const b of document.querySelectorAll("#remediation-cards button:not([data-remediation-stage])"))b.disabled=locked;
+}
+function invalidateRemediation(reason){
+  if(!state.remediation)return;
+  state.remediation=null;
+  renderRemediation();
+  $("remediation-context").textContent=reason;
+}
+const remediationCategory={policy:"Policy cleanup",verification:"Verification intent","least-privilege":"Optional least privilege",repository:"Repository follow-up",engine:"Engine integrity"};
+const remediationStatus={ready:["good","Ready to stage"],held:["bad","Held"],manual:["info","Manual review"]};
+function renderRemediationCard(rec){
+  const card=el("article",undefined,"panel remediation-card");card.dataset.recommendationId=rec.id;
+  const header=el("div",undefined,"panel-header"),title=el("div"),badges=el("div",undefined,"status-group");
+  title.append(el("h2",rec.title),el("p",remediationCategory[rec.category]||rec.category));
+  badges.append(pill(rec.priority==="high"?"bad":rec.priority==="medium"?"warn":"neutral",rec.priority.charAt(0).toUpperCase()+rec.priority.slice(1)+" priority"));
+  const [tone,label]=remediationStatus[rec.status]??["neutral",rec.status];badges.append(pill(tone,label));
+  header.append(title,badges);card.append(header);
+  const body=el("div",undefined,"config-body");body.append(el("p",rec.detail,"guidance"),el("p",rec.change.target,"remediation-patch-heading"));
+  if(rec.change.operation!=="manual"){
+    const patch=el("div",undefined,"remediation-change");
+    for(const [heading,values] of [["Current",rec.change.before],["Proposed",rec.change.after]]){
+      const side=el("div");side.append(el("h3",heading));for(const v of values)side.append(el("p",v));patch.append(side);
+    }
+    body.append(patch);
+  }
+  if(rec.impact){
+    const i=rec.impact,stats=el("div",undefined,"remediation-impact");
+    stats.append(pill(i.relaxed?"bad":"good",i.relaxed+" relaxed"),pill(i.restricted?"warn":"neutral",i.restricted+" restricted"),
+      pill(i.proposed_boundaries_blocked===i.boundary_cases?"good":"bad",i.proposed_boundaries_blocked+"/"+i.boundary_cases+" boundary denials"),
+      pill(i.prior_expectations_broken?"bad":"good",i.prior_expectations_broken+" passing tests broken"));
+    if(i.manual_improvements)stats.append(pill("good",i.manual_improvements+" test(s) repaired"));
+    body.append(stats,el("p",i.evaluated_scopes+" exact/sample proposals · "+i.rule_count_before+" → "+i.rule_count_after+" custom rules · "+(i.raw_rule_verdicts_preserved?"Underlying rule verdicts preserved":"Underlying rule verdicts changed"),"footnote"));
+    if(i.improved_tests.length)body.append(el("p","Predicted repairs: "+i.improved_tests.join(" · "),"guidance"));
+    if(i.regressed_tests.length)body.append(el("p","Affected expectations: "+i.regressed_tests.join(" · "),"guidance"));
+    const rows=i.grant_changes.filter(g=>g.change!=="unchanged");
+    if(rows.length){
+      const table=el("table"),head=el("thead"),row=el("tr");
+      for(const h of ["Affected permission","Current","Proposed"])row.append(el("th",h));head.append(row);table.append(head);
+      const tbody=el("tbody");for(const g of rows){
+        const tr=el("tr"),a=el("td"),b=el("td"),c=el("td");
+        a.append(el("strong",g.scope.agent_id),el("small",g.scope.action+" · "+g.scope.resource));b.append(pill(g.current.verdict));c.append(pill(g.proposed.verdict));
+        tr.append(a,b,c);tbody.append(tr);
+      }table.append(tbody);
+      const wrap=el("div",undefined,"table-scroll");wrap.append(table);body.append(wrap);
+    }else body.append(el("p","No effective trusted grant verdict would change.","footnote"));
+  }
+  if(rec.blockers.length){
+    const warning=el("div",undefined,"finding fail");
+    warning.append(el("strong","Not stageable"));for(const reason of rec.blockers)warning.append(el("p",reason));body.append(warning);
+  }
+  body.append(el("p",rec.guidance,"recommendation"));
+  const actions=el("div",undefined,"compact-actions");
+  if(rec.status==="ready"&&rec.proposed_profile){
+    const button=el("button","Stage & preview impact →","primary");button.type="button";button.dataset.remediationStage=rec.id;
+    button.addEventListener("click",()=>stageRemediation(rec.id));actions.append(button);
+  }
+  actions.append(evidenceButton("Remediation evidence: "+rec.title,rec));body.append(actions);card.append(body);
+  return card;
+}
+function renderRemediation(){
+  $("remediation-profile").textContent=state.profile.name+" active · proposals cannot change this profile automatically";
+  const results=$("remediation-cards"),metrics=$("remediation-metrics"),budget=$("remediation-budget");
+  results.replaceChildren();metrics.replaceChildren();
+  if(!remediationFresh()){
+    setPill("remediation-status","neutral","Not generated");metrics.hidden=true;budget.hidden=true;
+    $("remediation-context").textContent="On demand · no connector calls or tool execution. Repository guidance uses saved evidence, when available.";
+    const panel=el("article",undefined,"panel");panel.append(el("p","Generate a plan to inspect candidate corrections and manual follow-ups.","empty"));results.append(panel);
+    updateRemediationControls();return;
+  }
+  const plan=state.remediation.plan;
+  setPill("remediation-status",!plan.current_consistent||plan.blocked_by_assessment?"bad":"good",
+    !plan.current_consistent||plan.blocked_by_assessment?"Verification blocked":"Plan generated");
+  const source=plan.assessment_status==="matching"?"Matching saved assessment":plan.assessment_status==="stale"?"Saved assessment is for a different profile":"No saved assessment";
+  const repo=plan.repository_evidence==="none"?"No verified repository evidence":
+    (plan.repository_evidence==="public-snapshot"?"Historical public snapshot":"Historical matching assessment")+": "+date(plan.repository_verified_at);
+  $("remediation-context").textContent=source+" · "+repo+" · simulations only";
+  metrics.hidden=false;
+  for(const [label,value,tone] of [["Ready to stage",plan.ready,"good"],["Held",plan.held,plan.held?"bad":""],["Manual follow-ups",plan.manual,""],["Tested candidates",plan.tested_candidates+" / "+plan.candidate_limit,""]]){
+    const item=el("div",undefined,"adaptive-stat");item.append(el("span",label),el("strong",String(value),tone));metrics.append(item);
+  }
+  budget.hidden=false;budget.textContent=plan.evaluated_decisions+" / "+plan.decision_limit+" bounded policy evaluations · "+
+    (plan.omitted_candidates?plan.omitted_candidates+" candidate(s) not tested this run · ":"")+
+    (plan.omitted_advisories?plan.omitted_advisories+" advisory item(s) omitted · ":"")+
+    "Only the current finite delegation and sampled boundaries are verified; no tool or live check was executed.";
+  if(!plan.recommendations.length){
+    const panel=el("article",undefined,"panel");panel.append(el("p","No remediation candidates identified for the current bounded policy and available evidence.","empty"));results.append(panel);
+  }
+  for(const rec of plan.recommendations)results.append(renderRemediationCard(rec));
+  updateRemediationControls();
+}
+async function generateRemediation(){
+  if(state.busy||state.refreshing)return;
+  const current=copy(state.profile);
+  state.remediation=null;renderRemediation();state.busy=true;lockButtons();
+  setPill("remediation-status","info","Generating…");$("remediation-context").textContent="Testing bounded candidate changes against the active policy.";
+  try{
+    const plan=await request("/policy/remediate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(current)});
+    if(!sameProfile(plan.source_profile,current)||!sameProfile(current,state.profile))throw new Error("Active profile changed. Generate another plan.");
+    state.remediation={plan};renderRemediation();
+  }catch(e){state.remediation=null;renderRemediation();setPill("remediation-status","bad","Generation failed");$("remediation-context").textContent=e.message;}
+  finally{state.busy=false;lockButtons();}
+}
+async function stageRemediation(id){
+  if(!canStageRemediation())return;
+  const rec=state.remediation.plan.recommendations.find(r=>r.id===id);
+  if(!rec||rec.status!=="ready"||!rec.proposed_profile||!rec.proposed_id)return;
+  // Do not merge candidate changes or overwrite an unrelated draft. The
+  // existing impact endpoint revalidates the exact candidate with the active
+  // profile; applying it still requires a separate explicit click.
+  loadDraft(rec.proposed_profile);
+  location.hash="#settings";
+  await previewImpact(getProfileForm());
+}
+
 function localAgentVerdict(profile,id,action,resource,field,rule){
   const a=profile.agents.find(a=>a.agent_id===id);
   if(!field||!a||!a.enabled)return "block";
@@ -421,6 +552,7 @@ function storeProfile(p) {
   const normalized=normalizeProfile(p);
   if (!normalized) throw new Error("Profile format is invalid.");
   state.profile=normalized;
+  invalidateRemediation("Applied profile changed. Generate a fresh plan.");
   let persisted=true,saved=true;
   try {localStorage.setItem(profileKey,JSON.stringify(normalized));} catch {persisted=false;}
   const index=state.library.findIndex(x=>x.name===normalized.name);
@@ -554,6 +686,7 @@ function navigate() {
   $("page-subtitle").textContent = subtitle;
   for (const id of Object.keys(pages)) $("view-"+id).hidden = id !== key;
   if(key==="agents")renderAgents();
+  if(key==="remediation")renderRemediation();
   for (const link of document.querySelectorAll(".nav-link")) {
     if (link.dataset.view === key) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
@@ -586,6 +719,7 @@ function lockButtons() {
   $("matrix-export").disabled=locked||!verifiedMatrix();
   $("agent-review").disabled=locked||!$("agent-form").hidden||!normalizeProfile(getProfileForm());
   $("matrix-verify").disabled=locked||!$("agent-form").hidden;
+  updateRemediationControls();
 
 }
 async function request(path, options={}) {
@@ -978,7 +1112,11 @@ async function refresh() {
   if(ok) state.publicDemo=result[0].value.mode==="public-demo";
   if(result[3].status==="fulfilled")state.demoEvidence=result[3].value;
   renderDemo();
-  if (result[1].status==="fulfilled") {state.report=result[1].value; state.reportLoaded=true;}
+  if (result[1].status==="fulfilled") {
+    if(state.remediation&&(state.remediation.plan.assessment_run_id??null)!==(result[1].value?.run_id??null))
+      invalidateRemediation("Saved assessment changed. Generate a fresh plan.");
+    state.report=result[1].value; state.reportLoaded=true;
+  }
   if (result[2].status==="fulfilled") {state.events=result[2].value; state.eventsLoaded=true;}
   renderReport(); renderEvents();
   if (!ok || result.slice(1).some(x=>x.status==="rejected")) notice("Some data could not be refreshed. Previously loaded results, if any, are shown.","error");
@@ -992,7 +1130,7 @@ async function runAssessment() {
   notice(state.publicDemo?"Generating and running adaptive policy probes in the public sandbox…":"Running selected live checks and adaptive policy verification…");
   try {
     state.report=await request("/assess",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.profile)});
-    state.reportLoaded=true; renderReport();
+    state.reportLoaded=true; invalidateRemediation("A new assessment is available. Generate a fresh plan."); renderReport();
     let auditOk=true;
     try {await loadEvents();} catch {auditOk=false;}
     markUpdated();
@@ -1055,6 +1193,10 @@ $("audit-verdict").addEventListener("change",renderAudit);
 $("audit-agent").addEventListener("change",renderAudit);
 $("audit-mode").addEventListener("change",renderAudit);
 document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("click",()=>runScenario(b.dataset.case)));
+$("remediation-generate").addEventListener("click",generateRemediation);
+$("remediation-export").addEventListener("click",()=>{
+  if(remediationFresh())downloadJSON(state.remediation.plan,"sentinel-remediation-"+state.remediation.plan.profile_id+".json");
+});
 $("agent-add").addEventListener("click",()=>openAgentEditor(null));
 $("agent-cancel").addEventListener("click",()=>{closeAgentEditor();lockButtons();});
 $("agent-form").addEventListener("submit",saveAgentEditor);
@@ -1063,11 +1205,12 @@ $("agent-review").addEventListener("click",()=>{location.hash="#settings";if($("
 $("matrix-verify").addEventListener("click",verifyAgentMatrix);
 $("matrix-export").addEventListener("click",()=>{const m=verifiedMatrix();if(m)downloadJSON(m,"sentinel-agent-matrix-"+m.profile_id+".json");});
 buildPermissionRows();
-showProfileForm();renderImpact();
+showProfileForm();renderImpact();renderRemediation();
 $("profile-form").addEventListener("input",()=>{invalidateImpact();if(state.matrix&&!sameProfile(state.matrix.profile,getProfileForm()))state.matrix=null;renderAgents();lockButtons();});
 $("profile-form").addEventListener("change",configChanged);
 $("profile-form").addEventListener("submit",e=>{e.preventDefault();applyProfile(getProfileForm());});
 $("profile-reset").addEventListener("click",()=>loadDraft(copy(defaults)));
+$("profile-discard").addEventListener("click",()=>loadDraft(copy(state.profile)));
 $("impact-preview").addEventListener("click",()=>{
   if($("profile-form").reportValidity())previewImpact(getProfileForm());
 });

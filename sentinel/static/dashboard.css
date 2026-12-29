@@ -234,3 +234,25 @@ dialog pre {margin:16px;max-height:65vh}
 .agent-actions .danger-link{color:var(--bad)}
 .filters{grid-template-columns:minmax(180px,2fr) repeat(3,minmax(100px,1fr))}
 @media(max-width:760px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters label:first-child{grid-column:1/-1}}
+
+.remediation-cards{display:grid;gap:14px}
+.remediation-card .config-body{gap:12px}
+.remediation-card .panel-header h2{font-size:15px;overflow-wrap:anywhere}
+.remediation-card .panel-header>div:first-child{min-width:0}
+.remediation-card .status-group{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.remediation-card .status-group .pill{white-space:nowrap}
+.remediation-change{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.remediation-change>div{min-width:0;background:var(--panel-light);border:1px solid var(--line);border-radius:8px;padding:12px}
+.remediation-change h3{font-size:12px;margin:0 0 8px;color:var(--muted)}
+.remediation-change p{font-size:12px;margin:5px 0;overflow-wrap:anywhere;font-family:ui-monospace,monospace;line-height:1.45}
+.remediation-impact{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.remediation-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.remediation-patch-heading{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.remediation-card .finding p{margin:0}
+.remediation-card .guidance{margin:0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.remediation-card .table-scroll{border-top:1px solid var(--line)}
+.remediation-card .table-scroll table{min-width:620px}
+.remediation-card .table-scroll td:first-child{min-width:170px;overflow-wrap:anywhere}
+.remediation-card .compact-actions{padding-top:4px}
+.remediation-card .compact-actions .primary{width:auto}
+@media(max-width:560px){.remediation-change{grid-template-columns:1fr}.remediation-card .panel-header{align-items:flex-start;flex-direction:column}.remediation-card .status-group{justify-content:flex-start}.remediation-card .compact-actions .primary{width:100%}}

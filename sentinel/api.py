@@ -20,6 +20,7 @@ from .matrix import AgentMatrix, build_matrix
 from .policy import PolicyEngine
 from .profiles import PolicyProfile, ProfilePolicy
 from .reports import ReportStore
+from .remediation import RemediationPlan, build_plan
 
 STATIC = Path(__file__).resolve().parent / "static"
 _demo_mode = os.getenv("SENTINEL_PUBLIC_DEMO", "0")
@@ -29,7 +30,7 @@ PUBLIC_DEMO = _demo_mode == "1"
 PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
-app = FastAPI(title="Sentinel", version="0.10.0")
+app = FastAPI(title="Sentinel", version="0.11.0")
 app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
                    store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -38,6 +39,7 @@ gateway = Gateway(
     AuditLog(os.getenv("SENTINEL_AUDIT_PATH", "data/audit.jsonl")),
 )
 assessment_lock = Lock()
+remediation_lock = Lock()
 
 SCENARIOS = {
     "safe": dict(action="read_document", resource="docs/research-notes"),
@@ -135,6 +137,19 @@ def agent_matrix(profile: PolicyProfile) -> AgentMatrix:
 def impact(request: ImpactRequest) -> ImpactReport:
     """Evaluate a bounded, request-local counterfactual; no tools or audit access."""
     return compare_profiles(gateway.policy, request.current, request.proposed)
+
+
+@app.post("/policy/remediate", response_model=RemediationPlan)
+def remediate(profile: PolicyProfile, request: Request) -> RemediationPlan:
+    """Generate bounded independent candidates; never execute or apply a patch."""
+    if not remediation_lock.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="A remediation plan is already running.")
+    try:
+        report = request.state.demo_session.report if PUBLIC_DEMO else report_store().load()
+        snapshot = load_evidence(DEMO_EVIDENCE_PATH) if PUBLIC_DEMO else None
+        return build_plan(gateway.policy, profile, report=report, snapshot=snapshot)
+    finally:
+        remediation_lock.release()
 
 
 @app.post("/policy/evaluate", response_model=Decision)
