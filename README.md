@@ -13,8 +13,6 @@ Built for Fly.io Hackmas as a small, working step toward centrally managed, dist
 
 ![Sentinel security overview showing the public sandbox, verified GitHub connector evidence, navigation, and assessment controls](docs/images/security-overview.png)
 
-*Actual v0.12 dashboard in public-demo mode, before a visitor assessment. The verified connector evidence is a historical snapshot of the operator's read-only Sprites assessment, not a live visitor request.*
-
 ## How it works
 
 ```mermaid
