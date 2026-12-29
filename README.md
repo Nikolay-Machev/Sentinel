@@ -81,7 +81,7 @@ This integration is central to the demo: **Sprites mediates credential access, w
 
 The longer [demo walkthrough](docs/demo.md) includes the agent matrix, custom verification and rollback.
 
-**Hosted demo:** Sentinel has been verified on a Fly.io Sprite with a Custom API connector to GitHub. The public link will be added when anonymous access is enabled. The local demo below works without credentials.
+**Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://sentinel-gateway-caont.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below works without credentials.
 
 ## Quick start
 
