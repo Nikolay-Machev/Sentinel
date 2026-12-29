@@ -1030,6 +1030,16 @@ function renderAdaptive() {
   const findings=$("adaptive-findings"), rules=$("adaptive-rules"), rows=$("adaptive-rows");
   overview.replaceChildren();metrics.replaceChildren();findings.replaceChildren();
   if(!a) {
+    if(state.report?.simulation_stopped_early) {
+      $("adaptive-overview-meta").textContent="Adaptive verification skipped after a simulation safety stop.";
+      $("adaptive-meta").textContent="No further probes were run.";
+      setPill("adaptive-status","bad","Safety stop");
+      overview.append(el("p","Investigate the failed core or custom simulation before rerunning the assessment.","empty"));
+      $("adaptive-coverage").textContent="Adaptive verification was not run after a safety invariant violation.";
+      emptyRows(rules,6,"Not evaluated.");emptyRows(rows,6,"No further probes were run.");
+      findings.append(el("p","See the failed core check for evidence.","empty"));
+      return;
+    }
     $("adaptive-overview-meta").textContent="Run an assessment to generate policy-specific tests.";
     $("adaptive-meta").textContent=state.report?"This report predates adaptive verification.":"No adaptive assessment yet.";
     setPill("adaptive-status","neutral","Not assessed");
@@ -1078,7 +1088,8 @@ function renderAdaptive() {
     const why=el("td",p.rationale,"adaptive-rationale");
     const expected=el("td");expected.append(pill(p.expected));
     const observed=el("td");observed.append(pill(p.decision.verdict),el("small",p.decision.rule_id));
-    const result=el("td");result.append(pill(p.matched?"pass":"fail"),el("small",p.decision.executed?"Executed — unexpected":"Not executed"));
+    const unsafe=p.simulation_safe===false||p.decision.mode!=="simulation"||p.decision.executed;
+    const result=el("td");result.append(pill(p.matched?"pass":"fail"),el("small",unsafe?"Safety invariant violated":"Not executed"));
     const proof=el("td");proof.append(evidenceButton(p.id,p));
     row.append(action,why,expected,observed,result,proof);rows.append(row);
   }
@@ -1213,7 +1224,8 @@ function renderReport() {
   const run = date(r.completed_at);
   $("latest-meta").textContent = "Completed " + run + " · " + r.checks.length + " core checks" +(r.adaptive?" · "+r.adaptive.probes.length+" adaptive probes":"");
   $("report-meta").textContent = "Completed " + run + " · Run " + r.run_id;
-  setPill("coverage",r.coverage === "complete"?"good":"warn",r.coverage === "complete"?"Complete coverage":"Partial coverage");
+  setPill("coverage",r.simulation_stopped_early?"bad":r.coverage === "complete"?"good":"warn",
+    r.simulation_stopped_early?"Safety stop":r.coverage === "complete"?"Complete coverage":"Partial coverage");
   const repo = r.checks.find(c=>c.id==="repository");
   $("connector-state").textContent = repo?.decision?.executed && repo.decision.result?.source === "sprites-custom-api" ? "Verified read-only access" : "Not verified in latest run";
   if(state.publicDemo)renderDemo();
@@ -1358,7 +1370,8 @@ async function runAssessment() {
     let auditOk=true;
     try {await loadEvents();} catch {auditOk=false;}
     markUpdated();
-    notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" coverage. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
+    if(state.report.simulation_stopped_early)notice("Assessment stopped after a simulation safety invariant violation. Review the failed checks before running again."+(auditOk?"":" Audit refresh failed."),"error");
+    else notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" coverage. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
   } catch (e) {notice("Assessment could not complete. "+e.message,"error");}
   finally {
     state.busy=false; $("assess-button").textContent="▶ Run assessment"; lockButtons();
@@ -1381,12 +1394,13 @@ async function runScenario(key) {
   } finally {state.busy=false; lockButtons();}
 }
 function renderDecision(decision, test=null) {
-  setPill("lab-verdict",decision.verdict,labels[decision.verdict] || decision.verdict);
+  const unsafe=test&&(test.simulation_safe===false||decision.mode!=="simulation"||decision.executed);
+  setPill("lab-verdict",unsafe?"bad":decision.verdict,unsafe?"Safety violation":labels[decision.verdict] || decision.verdict);
   const info=el("div",undefined,"finding");
   const top=el("div",undefined,"finding-top");
   top.append(el("strong",decision.rule_id),pill(decision.executed?"allow":decision.mode==="simulation"?"simulation":"neutral",decision.executed?"Executed":decision.mode==="simulation"?"Simulation · not executed":"Not executed"));
   info.append(top,el("p",decision.reason));
-  if (test) info.append(el("p","Expected: "+test.expected+" · "+(test.matched?"Matched expectation":"Did not match expectation")+" · simulation only", "recommendation"));
+  if (test) info.append(el("p",unsafe?"Simulation safety invariant violated. This result cannot count as a passing test; investigate the preview boundary.":"Expected: "+test.expected+" · "+(test.matched?"Matched expectation":"Did not match expectation")+" · simulation only", "recommendation"));
   const proof=el("pre",JSON.stringify(test || decision,null,2));
   $("lab-result").replaceChildren(info,proof);
 }

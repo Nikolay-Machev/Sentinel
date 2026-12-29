@@ -333,7 +333,9 @@ def build_plan(baseline: PolicyEngine, profile: PolicyProfile, *, report: Assess
     # A recent matching gateway verification failure is independent evidence
     # that the engine may be broken. Do not mask it with a config patch.
     blocked_by_assessment = bool(matching and report and (
+        report.simulation_stopped_early or
         (report.adaptive and (report.adaptive.failed or report.adaptive.stopped_early)) or
+        any(c.kind == "simulation" and c.decision is not None and not c.decision.simulation_safe for c in report.checks) or
         any(c.kind == "simulation" and not c.id.startswith("custom-") and c.status == "fail" for c in report.checks)))
     proof = compare_profiles(baseline, profile, profile)
     current_consistent = proof.proposed_consistent and proof.current_matrix.consistent and not proof.summary.current_mismatches
