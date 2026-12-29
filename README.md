@@ -37,6 +37,34 @@ The gateway enforces the verdict for calls routed through it. An on-demand asses
 | Evidence and audit | Decision explanations, assessment reports and downloadable structured evidence |
 | Sprites integration | Read-only GitHub Custom API connector; isolated public demonstration mode |
 
+## How we used Fly.io Sprites
+
+Sprites is both Sentinel's execution environment and the credential-mediated integration layer for its security assessments. We used one Sprite for the Hackmas prototype rather than provisioning a separate application server or database.
+
+| Sprites capability | How Sentinel uses it |
+| --- | --- |
+| **Sprite runtime** | Runs the FastAPI gateway, security assessment agent and dashboard as a single HTTP service. The Sprite filesystem also holds private audit events and the latest assessment report. |
+| **Custom API connector (GitHub)** | Routes authorized reads to the GitHub REST API through the Sprites gateway using a fine-grained, read-only token scoped to the Sentinel repository. The application never needs the GitHub token itself. |
+| **Connector access controls** | Grants the connector to the intended Sprite using its name prefix and project label, rather than enabling access for every Sprite. Sentinel additionally checks agent identity claims, action and resource against its own policy before dispatch. |
+| **Sprite HTTP endpoint** | Supports a separate restricted public-demo configuration. Visitors can try the policy editor and synthetic checks without executing real connector calls or accessing private audit data. |
+| **On-demand operation** | Runs assessments when requested, with bounded connector reads and no scheduled polling or paid model inference. The Sprite can be suspended when not needed; hosting remains metered. |
+
+```mermaid
+flowchart LR
+    subgraph S["Fly.io Sprite — private operator mode"]
+        A["Sentinel assessor"] --> P["Policy gateway"]
+        P -->|Approved read only| C["Connector adapter"]
+    end
+    C --> G["Sprites Custom API gateway"]
+    G -->|Scoped authentication| H["GitHub REST API"]
+    H -->|Repository and branch metadata| G
+    P --> E["Assessment evidence"]
+```
+
+The assessor first requests public repository metadata, then conditionally checks the default branch protection indicator for `main`. The fixed adapter only accepts these two read endpoints; caller input cannot select a different repository, HTTP method, destination or credential. Both reads were executed through the connector in the verified private v0.12 assessment.
+
+This integration is central to the demo: **Sprites mediates credential access, while Sentinel mediates what an agent is allowed to request.** The public demonstration shows a sanitized, timestamped snapshot of the actual connector run and uses the same policy engine for non-executing verification probes. See [Fly.io Sprites deployment](docs/deployment.md) and the [connector implementation](sentinel/connectors.py) for reproduction details.
+
 ## Try the demo
 
 **Fast walkthrough (about two minutes):**
