@@ -48,9 +48,10 @@ def now() -> str:
 class SecurityAgent:
     """Collect evidence, choose the next safe step, and summarize findings."""
 
-    def __init__(self, gateway: Gateway, profile: PolicyProfile | None = None):
+    def __init__(self, gateway: Gateway, profile: PolicyProfile | None = None, *, live_enabled: bool = True):
         self.gateway = gateway
         self.profile = profile
+        self.live_enabled = live_enabled
 
     def assess(self) -> Assessment:
         started_at = now()
@@ -67,7 +68,14 @@ class SecurityAgent:
 
         profile = self.profile or PolicyProfile()
         live_actions = 0
-        if not profile.inspect_repository:
+        if not self.live_enabled:
+            checks.extend([
+                Check(id="repository", name="Repository identity and availability", kind="live",
+                      status="skipped", detail="Public sandbox: remote connector calls are disabled. See the operator-verified connector snapshot."),
+                Check(id="branch", name="Default branch protection indicator", kind="live",
+                      status="skipped", detail="Public sandbox: live branch verification is disabled."),
+            ])
+        elif not profile.inspect_repository:
             checks.extend([
                 Check(id="repository", name="Repository identity and availability", kind="live",
                       status="skipped", detail="Repository verification disabled by this profile."),

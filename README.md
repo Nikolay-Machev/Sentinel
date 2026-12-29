@@ -8,14 +8,15 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 
 - **Default-deny enforcement:** ordered YAML policies, allow/block decisions, and a hard-deny rule for sensitive operations.
 - **Execution gating:** only approved operations reach the allowlisted tool adapters.
-- **Audit trail:** every decision is written to local JSONL.
+- **Audit trail:** private decisions are written to local JSONL; public-demo decisions are retained only in bounded visitor sessions.
 - **Security dashboard:** overview of actual recorded decisions, assessment results and findings, fixed and custom policy scenarios, searchable audit events, and downloadable assessment evidence.
 - **Customizable security profiles:** choose live verification and finding severity, set fallback permissions, author prioritized rules and custom verification suites, and save/import/export named profiles.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
-- **Automated tests:** security decisions, fail-closed behaviour, and API validation.
+- **Public Hackmas sandbox:** isolated visitor simulations and a sanitized snapshot of an actual private connector assessment.
+- **Automated tests:** security decisions, fail-closed behaviour, API validation, session isolation and public request limits.
 
-> **Scope and limitations:** This is a single-process educational prototype using synthetic policy probes and optional live GitHub reads. The assessment is rule-based, not an LLM, and runs only when requested. No identity verification, sandbox isolation, durable external audit store, or GitHub write operations are implemented. Do not expose this unauthenticated API or use it as an enterprise security boundary.
+> **Scope and limitations:** This is a single-process educational prototype using synthetic policy probes and optional live GitHub reads. The assessment is rule-based, not an LLM, and runs only when requested. No authenticated agent identities, OS-level agent sandbox, durable external audit store, or GitHub write operations are implemented. Keep the private API private; the explicit public-demo mode is a limited demonstration, not an enterprise security boundary.
 
 ## Quick start
 
@@ -85,7 +86,7 @@ Choose the Balanced, Strict review, or Simulation only preset as a starting poin
 
 **Apply configuration** stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
 
-In **Policy lab**, a custom verification probe lets you modify agent ID, action, resource, destination, and expected verdict. It is always a non-executing simulation, even if its result is Allow. Use synthetic input only, as the request is recorded in the private log.
+In **Policy lab**, a custom verification probe lets you modify agent ID, action, resource, destination, and expected verdict. It is always a non-executing simulation, even if its result is Allow. Use synthetic input only. In private mode the request is logged to disk; in public mode it is temporarily retained in the visitor's session.
 
 API: `GET /policy/default` returns the defaults, `POST /policy/validate` validates and normalizes a draft without execution, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
 
@@ -109,18 +110,47 @@ Deterministic YAML policy + fixed ceiling + restrictive request profile
 
 **Security invariant:** an agent's text cannot change the policy file or cause a rejected call to execute. The policy engine's decision is enforced in the gateway, not returned as advice.
 
-## Future Hackmas milestones
+## Public Hackmas demo
 
-1. Run the application on a **Fly.io Sprite** and publish a demo URL.
-2. Verify the live Sprites connector integration through the deployed application.
-3. Verify the autonomous assessment on the deployed Sprite.
-4. Add optional context-aware security analysis that **cannot override hard denials**.
-5. Harden public-demo access and document the operating limits.
+Public-demo mode is separate from the private operator mode. The same security engine runs user-configurable simulations, but no visitor may invoke a real connector. The two fixed synthetic adapters may still execute; their content is fabricated for the demo. Reports explicitly show skipped live checks and partial coverage. The Overview displays a timestamped, sanitized snapshot of a genuine operator-run connector assessment rather than pretending that visitor interactions are live.
 
-## Security notes
+### Demo in 60 seconds
 
-The Python .gitignore protects local environment files; never publish credentials. The synthetic examples are intentionally harmless. The current `/evaluate`, `/policy/evaluate`, `/policy/preview`, `/assess`, `/assessment/latest` and `/events` endpoints have no application-level authentication and must remain on localhost or behind the private Sprite endpoint until public-demo safeguards are added. The agent ID is a policy label, not an authenticated identity.
+1. Open **Overview** and inspect verified connector evidence, including the public repository and branch protection indicator.
+2. Click **Run assessment** to run thirteen mandatory synthetic verification checks.
+3. Open **Configuration** and set Document read to Review or add a custom rule. Apply the named profile.
+4. In **Policy lab**, test the document read, GitHub read preview, and prohibited export. Inspect each verdict, matching rule and execution status.
+5. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
+
+### Safe deployment sequence
+
+First keep the Sprite URL private. With the connector already configured, run a private assessment with the Balanced profile and confirm repository evidence is verified. Export the public snapshot from the completed private report on that Sprite:
+
+```bash
+python -m sentinel.demo_evidence \
+  --report data/latest-assessment.json \
+  --out data/public-evidence.json
+```
+
+Use the actual configured audit directory if different. The exporter requires an executed, enforced GitHub read of this public repository; it emits only the repository name, timestamp, connector type and three posture indicators. It rejects unverifiable reports and never publishes the private log, raw GitHub response, credential, connector URL or report.
+
+Configure the existing HTTP service with these environment variables (set the exact HTTPS Sprite origin and absolute snapshot path):
+
+```bash
+SENTINEL_PUBLIC_DEMO=1
+SENTINEL_PUBLIC_ORIGIN=https://YOUR-SPRITE.sprites.app
+SENTINEL_DEMO_EVIDENCE_PATH=/path/to/data/public-evidence.json
+```
+
+Remove the GitHub gateway URL from the public service environment as defense in depth. Run a single worker, with no background polling, using the existing service. **While the Sprite URL is still private**, confirm `GET /health` reports `mode: public-demo`, the snapshot is visible, two independent browser sessions start with empty audit histories, a GitHub lab test never executes, and `/evaluate` and `/docs` return 404. Only then consider enabling the public URL, after checking credits and hosting usage limits. Do not switch back to private operator mode while the public URL is enabled.
+
+### Operating limits
+
+- Anonymous sessions use unpredictable, Secure/HttpOnly/SameSite=Strict cookies. HTTPS is required. Sessions expire after inactivity or eviction, with at most 16 retained sessions and 50 events per session. A service restart clears sessions.
+- Maximum request body: 64 KiB. Maximum POST rate: 12 per session and 40 shared per minute. Report/audit reads are limited to 30 per session and 120 shared per minute. Excess requests receive HTTP 429. These are single-process application limits, not a DDoS defense or a guaranteed spending cap.
+- No public legacy evaluation endpoint, API explorer, remote adapter execution, or private audit/report retrieval. User profiles remain browser-local and are validated per request. Use synthetic input only.
+- This design requires no paid inference, additional databases, or extra infrastructure. Hosting itself is metered: idle behavior, public traffic and available credits still matter. Check Fly.io billing settings before publication.
 
 ## Status
 
-**Phase 6:** adds ordered custom rules, reusable named profiles and a user-defined verification suite. Public-demo hardening and deployment verification remain required.
+**Phase 7:** public-demo safeguards, timestamped connector evidence, session isolation, and regression tests. The public mode must be deployed and verified before sharing the Hackmas demo URL.

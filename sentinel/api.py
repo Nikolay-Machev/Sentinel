@@ -1,10 +1,10 @@
-"""FastAPI application for the private, non-production Sentinel demo."""
+"""Sentinel private control plane and isolated public Hackmas sandbox."""
 import os
 from pathlib import Path
 from threading import Lock
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,13 +12,24 @@ from pydantic import BaseModel, ConfigDict, Field
 from .agent import Assessment, SecurityAgent
 from .audit import AuditLog
 from .gateway import Gateway
+from .demo import DemoSessionStore, PublicDemoGuard
+from .demo_evidence import PublicEvidence, load_evidence
 from .models import ActionRequest, Decision, Verdict
 from .policy import PolicyEngine
 from .profiles import PolicyProfile, ProfilePolicy
 from .reports import ReportStore
 
 STATIC = Path(__file__).resolve().parent / "static"
-app = FastAPI(title="Sentinel", version="0.6.0")
+_demo_mode = os.getenv("SENTINEL_PUBLIC_DEMO", "0")
+if _demo_mode not in {"0", "1"}:
+    raise RuntimeError("SENTINEL_PUBLIC_DEMO must be 0 or 1.")
+PUBLIC_DEMO = _demo_mode == "1"
+PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
+DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
+demo_store = DemoSessionStore()
+app = FastAPI(title="Sentinel", version="0.7.0")
+app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
+                   store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 gateway = Gateway(
     PolicyEngine(),
@@ -58,10 +69,11 @@ class PreviewResult(BaseModel):
     matched: bool
 
 
-def configured(profile: PolicyProfile) -> Gateway:
+def configured(profile: PolicyProfile, request: Request) -> Gateway:
     # The profile is request-local. The shared baseline and audit store are
     # never mutated by a browser's policy settings.
-    return Gateway(ProfilePolicy(gateway.policy, profile), gateway.audit)
+    audit = request.state.demo_session.audit if PUBLIC_DEMO else gateway.audit
+    return Gateway(ProfilePolicy(gateway.policy, profile), audit, live_enabled=not PUBLIC_DEMO)
 
 
 def report_store() -> ReportStore:
@@ -69,26 +81,35 @@ def report_store() -> ReportStore:
 
 
 @app.post("/assess", response_model=Assessment)
-def assess(profile: PolicyProfile | None = None) -> Assessment:
+def assess(request: Request, profile: PolicyProfile | None = None) -> Assessment:
     if not assessment_lock.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="An assessment is already running.")
     try:
         selected = profile or PolicyProfile()
-        report = SecurityAgent(configured(selected), selected).assess()
-        report_store().save(report)
+        report = SecurityAgent(configured(selected, request), selected, live_enabled=not PUBLIC_DEMO).assess()
+        if PUBLIC_DEMO:
+            request.state.demo_session.report = report
+        else:
+            report_store().save(report)
         return report
     finally:
         assessment_lock.release()
 
 
 @app.get("/assessment/latest", response_model=Assessment | None)
-def latest_assessment() -> Assessment | None:
-    return report_store().load()
+def latest_assessment(request: Request) -> Assessment | None:
+    return request.state.demo_session.report if PUBLIC_DEMO else report_store().load()
 
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "service": "sentinel"}
+    return {"status": "ok", "service": "sentinel", "mode": "public-demo" if PUBLIC_DEMO else "private"}
+
+
+@app.get("/demo/evidence", response_model=PublicEvidence | None)
+def demo_evidence() -> PublicEvidence | None:
+    # Only the separate, schema-validated public snapshot is ever exposed.
+    return load_evidence(DEMO_EVIDENCE_PATH) if PUBLIC_DEMO else None
 
 
 @app.get("/policy/default", response_model=PolicyProfile)
@@ -103,32 +124,34 @@ def validate_profile(profile: PolicyProfile) -> PolicyProfile:
 
 
 @app.post("/policy/evaluate", response_model=Decision)
-def evaluate_scenario(request: ScenarioRequest) -> Decision:
+def evaluate_scenario(request: ScenarioRequest, http_request: Request) -> Decision:
     action = ActionRequest(agent_id="research-bot", task="Fixed policy lab scenario",
                            **SCENARIOS[request.scenario])
-    return configured(request.profile).handle(action)
+    return configured(request.profile, http_request).handle(action)
 
 
 @app.post("/policy/preview", response_model=PreviewResult)
-def preview(request: PreviewRequest) -> PreviewResult:
+def preview(request: PreviewRequest, http_request: Request) -> PreviewResult:
     action = ActionRequest(agent_id=request.agent_id, action=request.action,
                            resource=request.resource, destination=request.destination,
                            task="User-defined synthetic policy probe")
-    decision = configured(request.profile).preview(action)
+    decision = configured(request.profile, http_request).preview(action)
     return PreviewResult(decision=decision, expected=request.expected,
                          matched=decision.verdict == request.expected and not decision.executed)
 
 
 @app.post("/evaluate", response_model=Decision)
-def evaluate(request: ActionRequest) -> Decision:
+def evaluate(request: ActionRequest, http_request: Request) -> Decision:
     # Legacy API always enforces the server default; arbitrary callers cannot
     # alter the baseline or obtain additional capabilities.
-    return configured(PolicyProfile()).handle(request)
+    if PUBLIC_DEMO:
+        raise HTTPException(status_code=404, detail="Not available in the public demo.")
+    return configured(PolicyProfile(), http_request).handle(request)
 
 
 @app.get("/events")
-def events() -> list[dict]:
-    return gateway.audit.recent()
+def events(request: Request) -> list[dict]:
+    return (request.state.demo_session.audit if PUBLIC_DEMO else gateway.audit).recent()
 
 
 @app.get("/", response_class=HTMLResponse)

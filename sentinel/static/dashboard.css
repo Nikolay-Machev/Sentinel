@@ -171,3 +171,10 @@ dialog pre {margin:16px;max-height:65vh}
 #profile-import{font-size:11px}
 #profile-import::file-selector-button{background:#23344b;color:var(--text);border:0;border-radius:4px;padding:5px 8px;margin-right:7px}
 @media(max-width:560px){.profile-workspace-grid,.editor-fields{grid-template-columns:1fr}.editor-head{align-items:flex-start;flex-direction:column}}
+
+.demo-banner{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 16px;margin-bottom:18px;border:1px solid #2c5757;background:#102c30;border-radius:8px}
+.demo-banner strong{color:var(--accent);font-size:13px}.demo-banner p{margin:4px 0 0;color:var(--muted);font-size:12px;max-width:730px}
+.snapshot-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.snapshot-item{padding:12px;background:#162233;border:1px solid var(--line);border-radius:6px;display:grid;gap:8px}
+.snapshot-item span:first-child{font-size:12px;color:var(--muted)}.snapshot-item .pill{justify-self:start}
+@media(max-width:560px){.demo-banner{align-items:flex-start;flex-direction:column}.snapshot-grid{grid-template-columns:1fr}}
