@@ -2,8 +2,7 @@
 from dataclasses import replace
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-from tests.helpers import private_client
+from tests.helpers import private_client, public_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -95,7 +94,7 @@ def test_public_restore_preview_validated_rate_limited_and_isolated(monkeypatch,
     monkeypatch.setattr(api,"demo_store",DemoSessionStore())
     monkeypatch.setattr(api,"gateway",Gateway(PolicyEngine(),AuditLog(tmp_path/"audit.jsonl")))
     headers={"Origin":"https://testserver"}
-    with TestClient(api.app,base_url="https://testserver") as a, TestClient(api.app,base_url="https://testserver") as b:
+    with public_client(api.app) as a, public_client(api.app) as b:
         a.get("/");b.get("/")
         body={"current":PolicyProfile(document_read="block").model_dump(mode="json"),"proposed":PolicyProfile().model_dump(mode="json")}
         assert a.post("/policy/restore-preview",json=body,headers={"Origin":"https://wrong.invalid"}).status_code==403

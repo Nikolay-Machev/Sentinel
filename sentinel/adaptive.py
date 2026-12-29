@@ -15,7 +15,7 @@ from .profiles import CEILING, CustomRule, PolicyProfile
 from .registry import BUILTIN_IDS
 
 # 13 mandatory + 10 custom + 24 adaptive + 2 private reads = 49 events,
-# within the 50-event public session audit limit.
+# within the public audit event-count limit (the serialized byte limit may retain fewer).
 MAX_PROBES = 24
 MAX_INITIAL = 20
 MAX_FOLLOWUPS = MAX_PROBES - MAX_INITIAL

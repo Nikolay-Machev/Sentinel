@@ -5,7 +5,9 @@ from threading import Lock
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -14,7 +16,7 @@ from .audit import AuditLog
 from .auth import OperatorSessions, PrivateAuthGuard, PrivateAuthSettings
 from .gateway import Gateway
 from .impact import ImpactRequest, ImpactReport, compare_profiles
-from .demo import DemoSessionStore, PublicDemoGuard
+from .demo import DemoSessionStore, PublicDemoGuard, validate_public_origin
 from .demo_evidence import PublicEvidence, load_evidence
 from .models import ActionRequest, Decision, Verdict
 from .matrix import AgentMatrix, build_matrix
@@ -29,7 +31,7 @@ _demo_mode = os.getenv("SENTINEL_PUBLIC_DEMO", "0")
 if _demo_mode not in {"0", "1"}:
     raise RuntimeError("SENTINEL_PUBLIC_DEMO must be 0 or 1.")
 PUBLIC_DEMO = _demo_mode == "1"
-PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
+PUBLIC_ORIGIN = validate_public_origin(os.getenv("SENTINEL_PUBLIC_ORIGIN", "")) if PUBLIC_DEMO else ""
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
 # Public services have no operator credentials or private session state.
@@ -49,6 +51,17 @@ gateway = Gateway(
 )
 assessment_lock = Lock()
 remediation_lock = Lock()
+
+
+@app.exception_handler(RequestValidationError)
+async def bounded_validation_error(request: Request, error: RequestValidationError):
+    if not PUBLIC_DEMO:
+        return await request_validation_exception_handler(request, error)
+    # Public errors must not reflect large input fields or amplify the request.
+    details = [{"loc": [str(part)[:80] for part in item.get("loc", ())[:8]],
+                "msg": str(item.get("msg", "Invalid setting."))[:200]}
+               for item in error.errors()[:6]]
+    return JSONResponse({"detail": details}, status_code=422)
 
 SCENARIOS = {
     "safe": dict(action="read_document", resource="docs/research-notes"),
@@ -102,7 +115,8 @@ def assess(request: Request, profile: PolicyProfile | None = None) -> Assessment
         selected = profile or PolicyProfile()
         report = SecurityAgent(configured(selected, request), selected, live_enabled=not PUBLIC_DEMO).assess()
         if PUBLIC_DEMO:
-            request.state.demo_session.report = report
+            if not request.state.demo_session.save_report(report):
+                raise HTTPException(status_code=413, detail="Assessment exceeds the demo evidence size limit; use a smaller profile.")
         else:
             report_store().save(report)
         return report

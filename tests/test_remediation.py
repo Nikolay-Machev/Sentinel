@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from tests.helpers import public_client
 
 from sentinel import api
 from sentinel.adaptive import GRANTS, Scope, rule_choice, winner
@@ -219,7 +219,7 @@ def test_public_endpoint_isolated_request_local_and_no_private_report_access(tmp
     monkeypatch.setattr(api,"DEMO_EVIDENCE_PATH",tmp_path/"missing.json")
     g=Gateway(PolicyEngine(),AuditLog(tmp_path/"private.jsonl"))
     monkeypatch.setattr(api,"gateway",g)
-    a,b=TestClient(api.app,base_url="https://demo.example"),TestClient(api.app,base_url="https://demo.example")
+    a,b=public_client(api.app, "https://demo.example"),public_client(api.app, "https://demo.example")
     p=policy_example().model_dump(mode="json")
     with patch("sentinel.gateway.execute") as execute,patch("sentinel.api.report_store") as store:
         assessment=a.post("/assess",json=p).json()

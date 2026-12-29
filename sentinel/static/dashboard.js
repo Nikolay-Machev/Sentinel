@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[], remediation:null};
+const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, sessionExpired: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[], remediation:null};
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
@@ -786,7 +786,7 @@ async function validateDraft(p) {
       const first=result.detail?.[0];
       throw new Error(first?.loc?.slice(1).join(" → ")+": "+(first?.msg||"Invalid settings."));
     }
-    if(r.status===429)throw new Error("Demo rate limit reached. Please wait a minute.");
+    if(r.status===429)throw new Error("Demo busy or rate-limited. Wait briefly and try again.");
     throw new Error("Validation failed (HTTP "+r.status+").");
   }
   return r.json();
@@ -817,7 +817,7 @@ async function previewImpact(p) {
         const result=await response.json(),first=result.detail?.[0];
         throw new Error((first?.loc?.slice(1).join(" → ")||"Profile")+": "+(first?.msg||"Invalid settings."));
       }
-      if(response.status===429)throw new Error("Demo rate limit reached. Please wait a minute.");
+      if(response.status===429)throw new Error("Demo busy or rate-limited. Wait briefly and try again.");
       if(response.status===413)throw new Error("The two profiles exceed the 64 KB demo request limit.");
       throw new Error("Comparison failed (HTTP "+response.status+").");
     }
@@ -920,9 +920,9 @@ function notice(message, type="") {
 }
 function markUpdated() {$("updated").textContent = "Updated " + date(new Date());}
 function lockButtons() {
-  $("assess-button").disabled = state.busy || state.refreshing || !historyWritable();
-  $("refresh-button").disabled = state.busy || state.refreshing;
-  const locked=state.busy || state.refreshing;
+  $("assess-button").disabled = state.busy || state.refreshing || state.sessionExpired || !historyWritable();
+  $("refresh-button").disabled = state.busy || state.refreshing || state.sessionExpired;
+  const locked=state.busy || state.refreshing || state.sessionExpired;
   document.querySelectorAll(".scenario-button, #profile-form button, #profile-form input, #profile-form select, #probe-form button, #probe-form input, #probe-form select, #view-agents button, #view-agents input, #view-agents select").forEach(b => {b.disabled=locked;});
   $("inspect-branch").disabled=locked || !$("inspect-repository").checked;
   $("unprotected-branch").disabled=locked || !$("inspect-branch").checked;
@@ -944,14 +944,28 @@ function lockButtons() {
   updateRemediationControls();updateVersionControls();
 
 }
+function expireDemoSession() {
+  if(state.sessionExpired)return;
+  state.sessionExpired=true;
+  state.report=null;state.reportLoaded=false;state.events=[];state.eventsLoaded=false;
+  state.remediation=null;state.impact=null;state.matrix=null;state.versionComparison=null;
+  if($("evidence-dialog").open)$("evidence-dialog").close();
+  $("evidence-content").textContent="";
+  renderReport();renderEvents();renderImpact();renderRemediation();lockButtons();
+  $("demo-session-dialog").showModal();
+}
 async function authenticatedFetch(path, options={}) {
+  if(state.sessionExpired)throw new Error("Demo session ended. Start a new session.");
   const response=await fetch(path,{credentials:"same-origin",cache:"no-store",...options});
+  if(response.status===409&&response.headers.get("X-Sentinel-Demo-Session")==="required")expireDemoSession();
+  if(state.sessionExpired)throw new Error("Demo session ended. Start a new session.");
   if(response.status===401){location.replace("/login");throw new Error("Operator session expired.");}
   return response;
 }
 async function request(path, options={}) {
   const r = await authenticatedFetch(path, {cache:"no-store", ...options});
-  if (r.status===429) throw new Error("Demo rate limit reached. Please wait a minute.");
+  if (r.status===429) throw new Error("Demo busy or rate-limited. Wait briefly and try again.");
+  if(r.status===413)throw new Error("Demo request or evidence exceeds its size or complexity limit.");
   if (!r.ok) throw new Error("Request failed (HTTP "+r.status+").");
   return r.json();
 }
@@ -1297,7 +1311,7 @@ function renderAudit() {
     const s = [e.request.action,e.request.agent_id,e.request.resource,e.decision.rule_id,e.decision.reason].join(" ").toLowerCase();
     return (agentFilter.value===""||e.request.agent_id===agentFilter.value) && (!term || s.includes(term)) && (verdict==="all" || verdict===e.decision.verdict) && (source==="all" || source===mode(e));
   });
-  $("audit-meta").textContent = state.eventsLoaded ? "Showing "+events.length+" of "+state.events.length+" recent events · newest first · limit 50"+(state.publicDemo?" · temporary session":"") : "Audit history unavailable";
+  $("audit-meta").textContent = state.eventsLoaded ? "Showing "+events.length+" of "+state.events.length+" recent events · newest first · up to 50"+(state.publicDemo?" · temporary, size-limited history":"") : "Audit history unavailable";
   renderRows($("audit-events"), events, state.eventsLoaded ? "No matching events." : "Audit history unavailable.");
 }
 function renderEvents() {
@@ -1345,6 +1359,7 @@ async function refresh() {
   lockButtons();
   notice("");
   const result = await Promise.allSettled([request("/health"),request("/assessment/latest"),request("/events"),request("/demo/evidence")]);
+  if(state.sessionExpired){state.refreshing=false;lockButtons();return;}
   const ok = result[0].status==="fulfilled" && result[0].value.status==="ok";
   const h = $("health"); h.className = "health "+(ok?"up":"down");
   h.replaceChildren(el("span",undefined,"status-dot"),document.createTextNode(ok?"Service online":"Service unavailable"));
@@ -1434,6 +1449,8 @@ function download() {
 window.addEventListener("hashchange", navigate);
 $("refresh-button").addEventListener("click",refresh);
 window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
+$("demo-session-dialog").addEventListener("cancel",event=>event.preventDefault());
+$("demo-restart").addEventListener("click",()=>location.replace("/"));
 $("logout-button").addEventListener("click",async()=>{
   const button=$("logout-button");
   button.disabled=true;

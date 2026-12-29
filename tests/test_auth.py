@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sentinel import api
 from sentinel.auth import LOGIN_WINDOW, MAX_LOGIN_ATTEMPTS, MAX_SESSIONS, SESSION_TTL, OperatorSessions, PrivateAuthSettings
 from sentinel.demo import DemoSessionStore
-from tests.helpers import TEST_ORIGIN, TEST_TOKEN, private_client
+from tests.helpers import TEST_ORIGIN, TEST_TOKEN, private_client, public_client
 
 
 @pytest.fixture(autouse=True)
@@ -198,7 +198,8 @@ def test_public_sandbox_ignores_operator_token_and_keeps_private_routes_closed(m
     monkeypatch.setattr(api, "PUBLIC_DEMO", True)
     monkeypatch.setattr(api, "PUBLIC_ORIGIN", TEST_ORIGIN)
     monkeypatch.setattr(api, "demo_store", DemoSessionStore())
-    c = private_client(api.app)
+    c = public_client(api.app)
+    c.headers["Authorization"] = "Bearer " + TEST_TOKEN
     assert c.get("/").status_code == 200
     assert c.get("/health").json()["mode"] == "public-demo"
     assert c.post("/auth/login", json={"token": TEST_TOKEN}, headers={"Origin": TEST_ORIGIN}).status_code == 404

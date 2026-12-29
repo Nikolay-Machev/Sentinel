@@ -75,7 +75,7 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 | Credentials | Fine-grained read-only GitHub token held by Sprites gateway | Access must also be scoped and maintained by the operator |
 | Audit | Private local JSONL; public bounded visitor-session data | Not centralized, immutable or tamper-evident |
 | Policy versions | Browser-local journal with explicit preview/apply/restore | No durable multi-user transaction, signed revisions or authenticated approval |
-| Public demo | Separate mode, no remote execution, isolated bounded sessions and rate limits | Not a hardened public multi-tenant platform or guaranteed cost ceiling |
+| Public demo | Separate mode, no remote execution, non-evicting session admission, bounded concurrency/JSON complexity and serialized evidence budgets | Not a hardened public multi-tenant platform or guaranteed cost ceiling |
 
 The [deployment guide](deployment.md) explains how to verify private mode and configure the restricted demo before any public exposure.
 

@@ -3,8 +3,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
-from tests.helpers import private_client
+from tests.helpers import private_client, public_client
 from pydantic import ValidationError
 
 from sentinel import api
@@ -190,7 +189,7 @@ def test_public_matrix_and_registry_are_request_local(tmp_path,monkeypatch):
     monkeypatch.setattr(api,"demo_store",DemoSessionStore())
     g=Gateway(PolicyEngine(),AuditLog(tmp_path/"private.jsonl"))
     monkeypatch.setattr(api,"gateway",g)
-    a,b=TestClient(api.app,base_url="https://demo.example"),TestClient(api.app,base_url="https://demo.example")
+    a,b=public_client(api.app, "https://demo.example"),public_client(api.app, "https://demo.example")
     p=draft(suspend=True,extra=[record("operations-bot")])
     with patch("sentinel.gateway.execute") as execute:
         assert a.post("/agents/matrix",json=p.model_dump(mode="json")).json()["registered"]==3
