@@ -256,3 +256,6 @@ dialog pre {margin:16px;max-height:65vh}
 .remediation-card .compact-actions{padding-top:4px}
 .remediation-card .compact-actions .primary{width:auto}
 @media(max-width:560px){.remediation-change{grid-template-columns:1fr}.remediation-card .panel-header{align-items:flex-start;flex-direction:column}.remediation-card .status-group{justify-content:flex-start}.remediation-card .compact-actions .primary{width:100%}}
+
+.version-metrics{margin:0}.version-table{min-width:730px}.version-table td{vertical-align:top}.version-table td:first-child{white-space:nowrap}.version-table td:nth-child(2){overflow-wrap:anywhere;min-width:150px}.version-table .compact-actions{gap:8px}.version-table .version-changes{display:flex;flex-wrap:wrap;gap:5px}.version-table small{display:block}.version-diff-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.version-diff-values pre{margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.version-diff-item{min-width:0}.version-diff-item h4{font-size:13px;margin:0 0 8px}.version-diff-values>div{min-width:0}.version-diff-values .caption-text{display:block;margin-bottom:4px}.restore-alerts{padding:0}.restore-alerts .finding{margin:0}
+@media(max-width:560px){.version-diff-values{grid-template-columns:1fr}}

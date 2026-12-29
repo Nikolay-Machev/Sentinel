@@ -24,9 +24,9 @@ MAX_GLOBAL_POSTS = 40
 MAX_SESSION_READS = 30
 MAX_GLOBAL_READS = 120
 SESSION_PATHS = {"/", "/assess", "/assessment/latest", "/events",
-                 "/policy/evaluate", "/policy/preview", "/policy/validate", "/policy/impact", "/agents/matrix", "/policy/remediate"}
+                 "/policy/evaluate", "/policy/preview", "/policy/validate", "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview"}
 PRIVATE_PATHS = {"/evaluate", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-POST_PATHS = {"/assess", "/policy/evaluate", "/policy/preview", "/policy/validate", "/policy/impact", "/agents/matrix", "/policy/remediate"}
+POST_PATHS = {"/assess", "/policy/evaluate", "/policy/preview", "/policy/validate", "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview"}
 
 
 class MemoryAudit:

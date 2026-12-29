@@ -21,6 +21,7 @@ from .policy import PolicyEngine
 from .profiles import PolicyProfile, ProfilePolicy
 from .reports import ReportStore
 from .remediation import RemediationPlan, build_plan
+from .versioning import RestorePreview, review_restore
 
 STATIC = Path(__file__).resolve().parent / "static"
 _demo_mode = os.getenv("SENTINEL_PUBLIC_DEMO", "0")
@@ -30,7 +31,7 @@ PUBLIC_DEMO = _demo_mode == "1"
 PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
-app = FastAPI(title="Sentinel", version="0.11.0")
+app = FastAPI(title="Sentinel", version="0.12.0")
 app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
                    store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -137,6 +138,12 @@ def agent_matrix(profile: PolicyProfile) -> AgentMatrix:
 def impact(request: ImpactRequest) -> ImpactReport:
     """Evaluate a bounded, request-local counterfactual; no tools or audit access."""
     return compare_profiles(gateway.policy, request.current, request.proposed)
+
+
+@app.post("/policy/restore-preview", response_model=RestorePreview)
+def restore_preview(request: ImpactRequest) -> RestorePreview:
+    """Reverify a proposed historical snapshot under the current trust ceiling."""
+    return review_restore(gateway.policy, request.current, request.proposed)
 
 
 @app.post("/policy/remediate", response_model=RemediationPlan)
