@@ -32,6 +32,7 @@ The gateway enforces the verdict for calls routed through it. An on-demand asses
 
 | Capability | What Sentinel demonstrates |
 | --- | --- |
+| Operator access | Private-mode token authentication, expiring browser sessions and same-origin mutation checks |
 | Runtime enforcement | Default-deny YAML policy, a fixed read-only delegation ceiling and gated execution |
 | Agent inventory | Declared identities, suspension and exact resource restrictions; verified permission matrix |
 | Autonomous assessment | Live GitHub posture reads, deterministic planning and adaptive synthetic probes |
@@ -81,7 +82,7 @@ This integration is central to the demo: **Sprites mediates credential access, w
 
 The longer [demo walkthrough](docs/demo.md) includes the agent matrix, custom verification and rollback.
 
-**Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://sentinel-gateway-caont.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below works without credentials.
+**Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://sentinel-gateway-caont.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below needs no external credentials; generate a local operator token.
 
 ## Quick start
 
@@ -93,20 +94,24 @@ cd Sentinel
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
-uvicorn sentinel.api:app --host 127.0.0.1 --port 8000
+export SENTINEL_PUBLIC_DEMO=0
+export SENTINEL_PRIVATE_ORIGIN=http://127.0.0.1:8000
+export SENTINEL_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+uvicorn sentinel.api:app --host 127.0.0.1 --port 8000 --workers 1 --no-proxy-headers
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). No connector, API key, external database or paid model is required for local simulations. Without the connector, live checks report partial coverage.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Sign in with the generated operator token (retrieve it from your own secure shell/session, not a shared log). No external connector, API key, database or paid model is required for local simulations. Without the connector, live checks report partial coverage.
 
 A private local API example:
 
 ```bash
 curl -s http://127.0.0.1:8000/evaluate \
+  -H "Authorization: Bearer $SENTINEL_ADMIN_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"agent_id":"research-bot","task":"Summarize research","action":"read_document","resource":"docs/research-notes"}'
 ```
 
-The allowed request returns synthetic document content. Change the action to `export_data` to observe a blocked request. The [API explorer](http://127.0.0.1:8000/docs) is available in private mode only.
+The allowed request returns synthetic document content. Change the action to `export_data` to observe a blocked request. The authenticated OpenAPI schema is available at `/openapi.json`; the external-script-based interactive API explorer is disabled. For remote private access, configure a trusted HTTPS ingress as described in the [deployment guide](docs/deployment.md).
 
 ## Verification
 
@@ -139,7 +144,7 @@ The private assessment flagged the default branch protection indicator for revie
 
 ## Scope and direction
 
-Sentinel is a **single-process, rule-based prototype**, not a production authorization platform. The registry uses caller-declared identities, profiles are browser-local and request-scoped, and its version history is not tamper-evident. Review is a non-executing verdict, not an approval queue. There are no GitHub write operations, arbitrary repository scans, scheduled polling or LLM calls. The public sandbox never executes remote connector actions. Only calls routed through the gateway are subject to its policy.
+Sentinel is a **single-process, rule-based prototype**, not a production authorization platform. Private mode authenticates a single deployment operator; the registry still uses caller-declared workload identities, profiles are browser-local and request-scoped, and its version history is not tamper-evident. Review is a non-executing verdict, not an approval queue. There are no GitHub write operations, arbitrary repository scans, scheduled polling or LLM calls. The public sandbox never executes remote connector actions. Only calls routed through the gateway are subject to its policy.
 
 The broader project is a distributed enforcement layer with a central, authenticated control plane: trusted workload identities, authoritative policy distribution, scoped tool credentials, and centralized audit evidence. See [the architecture and roadmap](docs/architecture.md#roadmap) for what is implemented versus planned.
 

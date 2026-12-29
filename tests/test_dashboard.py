@@ -1,7 +1,7 @@
 """Dashboard and report persistence tests; no network requests are made."""
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -13,7 +13,7 @@ from sentinel.reports import ReportStore
 def test_latest_report_is_saved_and_restored(tmp_path, monkeypatch):
     g = Gateway(PolicyEngine(), AuditLog(tmp_path / "audit.jsonl"))
     monkeypatch.setattr(api, "gateway", g)
-    client = TestClient(api.app)
+    client = private_client(api.app)
     assert client.get("/assessment/latest").json() is None
     with patch("sentinel.tools.read_repository", return_value={
         "source": "sprites-custom-api", "default_branch": "main", "archived": False,
@@ -37,7 +37,7 @@ def test_latest_report_is_saved_and_restored(tmp_path, monkeypatch):
 
 
 def test_dashboard_is_served_with_local_assets():
-    client = TestClient(api.app)
+    client = private_client(api.app)
     html = client.get("/")
     assert html.status_code == 200
     for section in ("overview", "assessment", "settings", "policy", "audit"):

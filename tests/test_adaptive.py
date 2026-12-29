@@ -2,7 +2,7 @@
 from dataclasses import replace
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.adaptive import (
@@ -146,7 +146,7 @@ def test_maximum_profile_bounded_and_auditable(tmp_path, monkeypatch):
     assert len(unique) == MAX_INITIAL and omitted == 2
     assert len({p.scope for p in unique}) == len(unique)
     with patch("sentinel.gateway.execute") as execute:
-        response = TestClient(api.app).post("/assess", json=profile.model_dump(mode="json"))
+        response = private_client(api.app).post("/assess", json=profile.model_dump(mode="json"))
         execute.assert_not_called()
     assert response.status_code == 200
     report = response.json()

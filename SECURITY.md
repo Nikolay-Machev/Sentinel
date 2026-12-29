@@ -7,9 +7,9 @@ Sentinel v0.12 is an experimental security gateway and policy-verification proto
 - The operator controls the application, trusted YAML policy, delegation ceiling and infrastructure.
 - Enforcement applies to structured requests routed through Sentinel, not arbitrary agent shell processes or direct network access.
 - The read-only Sprites connector uses a fine-grained GitHub token scoped to the intended repository. Store it in the connector, never in the code or browser.
-- Private mode belongs behind an authenticated/private Sprite endpoint. The API itself does not verify workload identities or administrator credentials.
+- Private mode requires a unique high-entropy deployment operator token and exact origin. The app protects private routes with Bearer authentication or revocable, expiring browser sessions, verifies browser mutation origins, and requires HTTPS except explicit loopback-only HTTP. Preserve the private Sprite endpoint or other infrastructure access restrictions. The shared operator credential is not a verified workload identity or multi-user role system.
 - Public demo mode disables remote adapter execution and private audit/report access, isolates visitor sessions, and applies bounded request and storage limits.
-- Profiles and the version journal are browser-local. They do not provide authenticated, shared or tamper-evident policy state.
+- Profiles and the version journal are browser-local and remain on the device after sign-out. They do not provide authenticated, shared or tamper-evident policy state.
 - Synthetic verification and sampled adaptive probes are not exhaustive security assurance. Review verdicts do not execute or create an approval queue.
 
 See [architecture](docs/architecture.md) and [safe deployment](docs/deployment.md) for the trust model and exposure checklist.

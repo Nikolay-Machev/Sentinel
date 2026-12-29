@@ -3,6 +3,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -161,7 +162,7 @@ def test_private_api_does_not_read_write_or_change_shared_state(tmp_path, monkey
          patch.object(g.audit,"write",side_effect=AssertionError("Do not write audit")), \
          patch.object(api,"report_store",side_effect=AssertionError("Do not read report")), \
          patch("sentinel.gateway.execute") as execute:
-        response = TestClient(api.app).post("/policy/impact", json={"current": {}, "proposed": {"document_read":"review"}})
+        response = private_client(api.app).post("/policy/impact", json={"current": {}, "proposed": {"document_read":"review"}})
         execute.assert_not_called()
     assert response.status_code == 200
     data = response.json()
@@ -202,7 +203,7 @@ def test_public_impact_only_uses_submitted_profiles_and_is_guarded(tmp_path, mon
 
 
 def test_impact_validates_both_profiles_and_rejects_execution_parameters():
-    client = TestClient(api.app)
+    client = private_client(api.app)
     for body in (
         {"current":{}, "proposed":{"github_read":"execute"}},
         {"current":{"ignore_ceiling":True}, "proposed":{}},
@@ -214,6 +215,6 @@ def test_impact_validates_both_profiles_and_rejects_execution_parameters():
 
 
 def test_impact_preview_controls_served():
-    page = TestClient(api.app).get("/").text
+    page = private_client(api.app).get("/").text
     assert 'id="impact-preview"' in page and 'id="impact-results"' in page
     assert 'id="profile-save" disabled' in page

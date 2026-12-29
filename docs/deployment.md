@@ -6,15 +6,42 @@ Sentinel uses an existing Sprite, a single HTTP service and a read-only Custom A
 
 ## Private operator setup
 
-From the Sprite console, clone the repository and set up the Python environment as described in the [local quick start](../README.md#quick-start). Keep the Sprite URL private while installing or configuring the service.
+Private mode now fails startup unless an operator token and a valid origin are configured. This is application-level authentication, independent of Fly.io's private endpoint protection. Keep that infrastructure protection enabled as a second boundary.
 
-Configure the service to run from the repository directory with its virtual environment, a single worker and a listener on port 8080 (or the port selected for your Sprite HTTP service):
+### Local or Sprite-console use (no public listener)
+
+From a trusted terminal or the Sprite console, clone the repository and install dependencies as in the [local quick start](../README.md#quick-start). Generate a unique token per deployment (32 random bytes encoded as URL-safe text). Do not share the token in chat, commit it, use a predictable value, or put it in a URL. Use a deployment secret store or a protected service environment; environment variables are not automatically loaded from `.env.example`.
 
 ```bash
-.venv/bin/uvicorn sentinel.api:app --host 0.0.0.0 --port 8080 --workers 1
+export SENTINEL_PUBLIC_DEMO=0
+export SENTINEL_PRIVATE_ORIGIN=http://127.0.0.1:8080
+export SENTINEL_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+.venv/bin/uvicorn sentinel.api:app --host 127.0.0.1 --port 8080 --workers 1 --no-proxy-headers
 ```
 
-Set environment variables in the service configuration or export them in the shell before starting the app. `.env.example` is an example, not automatically loaded by Sentinel. Set `SENTINEL_AUDIT_PATH` to a writable private path. The default is `data/audit.jsonl`.
+Use the browser sign-in page from your local machine, or the authenticated API from inside the Sprite (replace the port if needed):
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8080/assess \
+  -H "Authorization: Bearer $SENTINEL_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" -d '{}'
+```
+
+Export the configured token in the API client's trusted shell as well. A plain HTTP origin must use a loopback hostname/address and requests must come from an actual loopback client; never proxy that HTTP-only setup to other machines.
+
+### Remote private HTTPS access
+
+Set `SENTINEL_PRIVATE_ORIGIN` to the exact browser-visible HTTPS origin, including any non-default port (no path, credentials or query). Keep the Sprite endpoint private. Either terminate HTTPS at Sentinel with a valid certificate or use a trusted TLS-terminating ingress that preserves the original Host header and provides a verified HTTPS scheme to the ASGI server. With Uvicorn behind a known proxy, configure `--proxy-headers --forwarded-allow-ips` to the **specific trusted ingress addresses** and prevent direct/untrusted access to the upstream listener. Never trust arbitrary forwarded headers or set the trusted list to `*`. Sentinel rejects inconsistent origin/transport rather than guessing from untrusted headers. If your Sprite ingress cannot be configured or verified this way, use the Sprite-console loopback workflow above for private assessments; the public demo has its own configuration.
+
+Set `SENTINEL_AUDIT_PATH` to a writable, access-restricted private path (default `data/audit.jsonl`). Run one worker; sessions and login attempt limits are held in that process.
+
+### Operator sessions
+
+- Every private route, including live tool execution, audit, report and policy endpoints, requires the deployment token in an Authorization Bearer header or an authenticated browser session. Only the minimal `GET /health` and the sign-in page/assets are anonymous.
+- The token is not sent back to the browser or saved in localStorage. HTTPS uses an opaque Secure/HttpOnly/SameSite=Strict host-only session cookie; the explicit loopback HTTP mode uses a separate local cookie. Sessions expire after one hour, are bounded to eight, and are revoked on sign-out or service restart. Replace the configured token and restart to rotate credentials.
+- Login is limited to ten attempts per minute per process, with an exact-Origin and JSON-body requirement. Browser mutations require the expected Origin; Bearer clients need no Origin but an incorrect one is rejected. Failed authentication returns no private evidence.
+- The authenticated OpenAPI JSON is available at `/openapi.json`, but CDN-based API explorers are disabled to avoid loading third-party scripts into the operator origin.
+- This is a single-operator prototype: anyone with the shared operator token has the same privileges. It does not implement workload authentication, separate roles, organization isolation, or durable session state. Browser-local configuration remains on the device after sign-out; use synthetic inputs and a dedicated browser profile.
 
 ## Fly.io Sprites connector
 
@@ -48,7 +75,7 @@ SENTINEL_PUBLIC_ORIGIN=https://YOUR-SPRITE.sprites.app
 SENTINEL_DEMO_EVIDENCE_PATH=/path/to/data/public-evidence.json
 ```
 
-Remove the GitHub gateway URL from the public service environment as defense in depth. Run a single worker, with no background polling, using the existing service. **While the Sprite URL is still private**, confirm `GET /health` reports `mode: public-demo`, the snapshot is visible, two independent browser sessions start with empty audit histories, a GitHub lab test never executes, and `/evaluate` and `/docs` return 404. Only then consider enabling the public URL, after checking credits and hosting usage limits. Do not switch back to private operator mode while the public URL is enabled.
+Remove both the GitHub gateway URL and the operator token/private origin from the public service environment as defense in depth. Run a single worker, with no background polling, using the existing service. **While the Sprite URL is still private**, confirm `GET /health` reports `mode: public-demo`, the snapshot is visible, two independent browser sessions start with empty audit histories, a GitHub lab test never executes, and `/evaluate`, `/docs` and `/auth/login` are unavailable. Only then consider enabling the public URL, after checking credits and hosting usage limits. Do not switch back to private operator mode while the public URL is enabled.
 
 ## Operating limits
 
@@ -59,7 +86,7 @@ Remove the GitHub gateway URL from the public service environment as defense in 
 
 ## Submission and shutdown checklist
 
-- Verify the exact deployed commit and connector read in private mode.
+- Verify the exact deployed commit and connector read in authenticated private mode; confirm anonymous requests to private endpoints fail.
 - Inspect the sanitized public snapshot; never publish the private assessment report or audit file.
 - Verify the public-mode isolation and request limits before enabling the public URL.
 - Confirm the URL opens for an anonymous browser, if you choose to publish it.

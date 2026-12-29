@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .agent import Assessment, SecurityAgent
 from .audit import AuditLog
+from .auth import OperatorSessions, PrivateAuthGuard, PrivateAuthSettings
 from .gateway import Gateway
 from .impact import ImpactRequest, ImpactReport, compare_profiles
 from .demo import DemoSessionStore, PublicDemoGuard
@@ -31,7 +32,14 @@ PUBLIC_DEMO = _demo_mode == "1"
 PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
-app = FastAPI(title="Sentinel", version="0.12.0")
+# Public services have no operator credentials or private session state.
+PRIVATE_AUTH = None if PUBLIC_DEMO else PrivateAuthSettings.from_env()
+operator_sessions = OperatorSessions()
+# Do not load third-party API explorer scripts into an authenticated origin.
+app = FastAPI(title="Sentinel", version="0.12.0", docs_url=None, redoc_url=None)
+app.add_middleware(PrivateAuthGuard, enabled=lambda: not PUBLIC_DEMO,
+                   settings=lambda: PRIVATE_AUTH, sessions=lambda: operator_sessions,
+                   login_page=STATIC.parent / "login.html")
 app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
                    store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

@@ -2,7 +2,7 @@
 import json
 from unittest.mock import MagicMock, patch
 
-from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.agent import SecurityAgent
@@ -142,7 +142,7 @@ def test_fixed_branch_http_get_and_filtered_response(monkeypatch):
 
 def test_assess_endpoint_and_concurrency_guard(tmp_path, monkeypatch):
     monkeypatch.setattr(api, "gateway", gateway(tmp_path))
-    client = TestClient(api.app)
+    client = private_client(api.app)
     with patch("sentinel.tools.read_repository", return_value=REPO), \
          patch("sentinel.tools.read_main_branch", return_value=BRANCH):
         result = client.post("/assess")
