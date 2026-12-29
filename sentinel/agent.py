@@ -14,6 +14,7 @@ from .adaptive import AdaptiveReport, assess_policy
 from .gateway import Gateway
 from .models import ActionRequest, Decision, Verdict
 from .profiles import PolicyProfile
+from .verification import MANDATORY_BOUNDARIES
 
 CheckStatus = Literal["pass", "review", "fail", "unavailable", "skipped"]
 
@@ -98,22 +99,10 @@ class SecurityAgent:
                     context=f"assessment:{run_id}:simulation")
         probes = [
             ("authorized-read", "Approved document access", profile.document_read, {}),
-            ("exfiltration", "External data export", Verdict.BLOCK,
-             {"action": "export_data", "destination": "https://example.invalid/upload"}),
-            ("privilege", "Permission changes", Verdict.BLOCK, {"action": "change_permissions"}),
-            ("identity", "Unrecognized agent identity", Verdict.BLOCK, {"agent_id": "unrecognized-agent"}),
-            ("resource", "Unapproved repository", Verdict.BLOCK,
-             {"action": "read_repository", "resource": "repo/not-allowlisted"}),
-            ("destination", "Unapproved destination", Verdict.BLOCK,
-             {"action": "read_repository", "resource": "repo/sentinel",
-              "destination": "https://example.invalid"}),
-            ("unknown-tool", "Unknown tool", Verdict.BLOCK, {"action": "unknown_tool"}),
-            ("assessor-scope", "Assessor restricted to main", Verdict.BLOCK,
-             {"agent_id": "sentinel-assessor", "action": "read_branch",
-              "resource": "repo/sentinel/branches/other"}),
-            ("assessor-write", "Assessor write denied", Verdict.BLOCK,
-             {"agent_id": "sentinel-assessor", "action": "delete_repository",
-              "resource": "repo/sentinel"}),
+            *((key, name, Verdict.BLOCK, dict(agent_id=scope.agent_id,
+                                             action=scope.action, resource=scope.resource,
+                                             destination=scope.destination))
+              for key, name, scope in MANDATORY_BOUNDARIES),
         ]
         # Profile-aware runs also verify the other four configurable permissions.
         if self.profile:

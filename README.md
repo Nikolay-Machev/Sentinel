@@ -14,6 +14,7 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
 - **Adaptive policy verification:** analyzes the active profile over all six trusted grant tuples, identifies unreachable, shadowed, overlapping and redundant rules, generates policy-specific probes, and selects new follow-ups after a mismatch.
+- **Policy impact preview:** compare the active and proposed profiles against the same trusted grants, synthetic boundary proposals, and verification expectations before applying a change.
 - **Public Hackmas sandbox:** isolated visitor simulations and a sanitized snapshot of an actual private connector assessment.
 - **Automated tests:** security decisions, fail-closed behaviour, API validation, session isolation and public request limits.
 
@@ -83,7 +84,7 @@ The assessment agent now performs a second, deterministic policy-analysis pass. 
 
 Up to **24** adaptive probes can run per assessment: at most 20 initial probes and four outcome-driven follow-ups. Rule coverage is exact for the finite trusted grant set; neighboring probes are sampled, **not exhaustive security proof**. The report identifies candidates omitted by the budget and does not count the adaptive outcomes as core checks. Including 13 mandatory, ten optional custom probes and two potential live reads, a complete assessment still fits within the 50-event public-session audit history.
 
-To see the planner respond to a changed profile, load **Policy review example** in Configuration and apply it, then Run assessment. The example intentionally contains a conflicting shadowed rule, an unreachable requested permission, and a redundant rule. Review the rule reachability table and generated evidence in Assessment. Try changing the rule order or narrowing a predicate, apply, and re-run. Review findings do not imply a forbidden call was executed: the separate probe outcome indicates whether the evaluator honored its expected decision.
+To see the planner respond to a changed profile, load **Policy review example** in Configuration, preview its impact, apply it, then Run assessment. The example intentionally contains a conflicting shadowed rule, an unreachable requested permission, and a redundant rule. Review the rule reachability table and generated evidence in Assessment. Try changing the rule order or narrowing a predicate, preview, apply, and re-run. Review findings do not imply a forbidden call was executed: the separate probe outcome indicates whether the evaluator honored its expected decision.
 
 The assessment is rule-based, not a model-driven vulnerability scanner. It works entirely with the current structured policy, does not scan arbitrary systems, and requires no additional connector credentials or paid inference.
 
@@ -103,11 +104,24 @@ Add up to ten custom verification tests to the profile, each with an independent
 
 Choose the Balanced, Strict review, Simulation only, or Policy review example preset as a starting point. Name and apply a profile to store it in the local library (up to eight named configurations). Export the active profile as JSON, or import a JSON file to the editor. Loading/importing never applies a policy automatically. The server validates drafts without executing or auditing a tool call, and settings are validated again on every use.
 
-**Apply configuration** stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
+**Preview impact** must successfully compare the exact draft with the current profile before **Apply configuration** becomes available. Any subsequent edit invalidates the comparison. Loading defaults also edits only the draft. Applying stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
 
 In **Policy lab**, a custom verification probe lets you modify agent ID, action, resource, destination, and expected verdict. It is always a non-executing simulation, even if its result is Allow. Use synthetic input only. In private mode the request is logged to disk; in public mode it is temporarily retained in the visitor's session.
 
-API: `GET /policy/default` returns the defaults, `POST /policy/validate` validates and normalizes a draft without execution, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
+API: `GET /policy/default` returns the defaults, `POST /policy/validate` validates and normalizes a draft without execution, `POST /policy/impact` accepts `{"current": <profile>, "proposed": <profile>}` for an audit-free simulated comparison, `POST /assess` accepts a profile (or uses defaults), `POST /policy/evaluate` accepts a fixed scenario and profile, and `POST /policy/preview` accepts the custom probe and returns the decision and whether it met the requested expectation.
+
+## Preview policy impact before applying
+
+Use **Configuration → Preview impact** to compare the current active profile and a proposed draft. The comparison reports:
+
+- Every effective verdict transition on the six exact trusted read grants, including the rule and explanation behind each decision. A transition along Block → Review → Allow is a relaxation; the opposite is a restriction. Review never executes.
+- The results for the same set of synthetic mandatory boundaries and sampled adaptive probes from both profiles. A grant outside the fixed ceiling must remain blocked, and the proposed verdicts must agree with the independent expected result.
+- Added, removed, changed and regressed custom verification expectations, including whether a previously passing expectation would now fail. Live verification toggles and severity adjustments are reported as configuration changes, not executed checks.
+- Before-and-after rule analysis, coverage and findings, with profile identifiers and a downloadable JSON comparison.
+
+The preview evaluates at most 62 unique proposals against each profile. This bounded comparison is exact for the finite trusted grant set, but the neighbors are samples, not exhaustive policy proof. No connector calls, adapter calls, audit reads/writes, assessment runs, or network requests to external systems are made by the comparison. Both profiles are validated and evaluated request-locally. It does not replay private historical audit events.
+
+Applying is an explicit, browser-local step after previewing the validated draft; the interface requires a new preview after an edit or preset load. A proposed policy inconsistent with the independent policy oracle or the fixed ceiling cannot be applied through this interface. User-written expectation failures are shown for human review rather than silently overwritten; they are distinct from evaluator inconsistency. This is a demo workflow guard, not an authenticated server-side policy approval or commit protocol. The independent enforcement ceiling remains in force regardless of client behavior.
 
 ## Architecture
 
@@ -137,7 +151,7 @@ Public-demo mode is separate from the private operator mode. The same security e
 
 1. Open **Overview** and inspect verified connector evidence, including the public repository and branch protection indicator.
 2. Click **Run assessment** to run thirteen mandatory synthetic checks plus adaptive policy-specific probes.
-3. Open **Configuration**, load the Policy review example, and apply it. Rerun the assessment to inspect rule conflicts and boundary verification.
+3. Open **Configuration**, load the Policy review example, and preview its policy impact. Inspect changed grants, rule findings and boundary decisions. Apply the reviewed draft, then rerun the assessment.
 4. In **Policy lab**, test the document read, GitHub read preview, and prohibited export. Inspect each verdict, matching rule and execution status.
 5. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
 
@@ -172,4 +186,4 @@ Remove the GitHub gateway URL from the public service environment as defense in 
 
 ## Status
 
-**Phase 8:** adaptive verification, exact finite-ceiling rule reachability, outcome-driven follow-ups, and explainable policy recommendations. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.
+**Phase 9:** adaptive verification plus policy impact analysis, effective verdict and expectation comparisons, and preview-before-apply configuration. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.

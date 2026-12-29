@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sentinel · Security control plane</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=0.8">
-  <script src="/static/dashboard.js?v=0.8" defer></script>
+  <link rel="stylesheet" href="/static/dashboard.css?v=0.9">
+  <script src="/static/dashboard.js?v=0.9" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -28,7 +28,7 @@
         <div class="integration-icon" aria-hidden="true">GH</div>
         <div><strong>GitHub connector</strong><span id="connector-state">Not checked yet</span></div>
       </div>
-      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.8</span></div>
+      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.9</span></div>
     </div>
   </aside>
   <main id="main" class="main" tabindex="-1">
@@ -119,7 +119,7 @@
                 <div class="setting-field"><span>Import / export</span><input id="profile-import" type="file" accept=".json,application/json" aria-label="Import profile JSON"><button type="button" class="secondary small" id="profile-export">Export active JSON</button></div>
               </div>
               <div class="compact-actions"><button type="button" class="secondary" id="preset-load">Load preset into editor</button></div>
-              <p class="footnote">Applying saves the named profile locally. Loading a preset, saved profile or JSON file only changes the editor until you apply it. Try the Policy review example to examine overlapping and unreachable rules. Use synthetic data only.</p>
+              <p class="footnote">Loading a preset, saved profile or JSON file changes only the draft. Preview the impact and apply the reviewed draft to save it locally. Try the Policy review example to examine overlapping and unreachable rules. Use synthetic data only.</p>
             </div>
           </article>
           <article class="panel">
@@ -160,7 +160,39 @@
             <div class="panel-header"><div><h2>Locked security boundaries</h2><p>These cannot be changed through a profile.</p></div><span class="pill bad">Always enforced</span></div>
             <div class="locked-grid"><div><strong>External export</strong><span>Blocked</span></div><div><strong>Administrative operations</strong><span>Blocked</span></div><div><strong>Unknown identities or resources</strong><span>Default deny</span></div><div><strong>Arbitrary tools or destinations</strong><span>Default deny</span></div></div>
           </article>
-          <div class="config-actions"><p id="profile-status" role="status">Settings are stored in this browser and sent with each dashboard request. Apply changes to make them active.</p><div><button type="button" class="secondary" id="profile-reset">Reset defaults</button><button type="submit" class="primary" id="profile-save">Apply configuration</button></div></div>
+          <article class="panel" id="impact-panel">
+            <div class="panel-header"><div><h2>Policy impact preview</h2><p>Compare the active profile with your draft before applying it.</p></div><span class="pill neutral" id="impact-status">Not previewed</span></div>
+            <div class="config-body">
+              <div class="compact-actions"><button id="impact-preview" class="secondary" type="button">Preview impact →</button><button id="impact-export" class="secondary small" type="button" disabled>Export comparison</button></div>
+              <p class="footnote" id="impact-note" role="status">Preview the effective verdicts, locked boundaries, and verification expectations. No tool execution or policy changes occur.</p>
+            </div>
+            <div id="impact-results" hidden>
+              <div class="impact-comparison" id="impact-comparison"></div>
+              <div class="impact-metrics" id="impact-metrics"></div>
+              <div id="impact-warnings" class="impact-warnings"></div>
+              <div class="adaptive-subhead"><h3>Effective permission changes</h3><span class="caption-text">All six trusted grants</span></div>
+              <div class="table-scroll"><table><thead><tr><th>Agent / resource</th><th>Current verdict</th><th>Draft verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-grants"></tbody></table></div>
+              <details class="impact-detail">
+                <summary id="impact-boundary-summary">Locked and adaptive boundary probes</summary>
+                <p class="footnote impact-inset">The same synthetic proposals are evaluated against both profiles. No external requests are made.</p>
+                <div class="table-scroll"><table><thead><tr><th>Proposal</th><th>Current verdict</th><th>Draft verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-boundaries"></tbody></table></div>
+              </details>
+              <details class="impact-detail" open>
+                <summary>Custom verification expectations <span id="impact-test-count" class="caption-text"></span></summary>
+                <p class="footnote impact-inset">Tests are paired by name and exact proposal, in occurrence order. Removed tests and changed expectations remain visible.</p>
+                <div class="table-scroll"><table><thead><tr><th>Test</th><th>Current expectation / result</th><th>Draft expectation / result</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-tests"></tbody></table></div>
+              </details>
+              <details class="impact-detail" open>
+                <summary>Verification settings</summary>
+                <div id="impact-verification" class="config-body"></div>
+              </details>
+              <details class="impact-detail" open>
+                <summary>Rule analysis comparison</summary>
+                <div id="impact-rule-findings" class="impact-finding-columns"></div>
+              </details>
+            </div>
+          </article>
+          <div class="config-actions"><p id="profile-status" role="status">Preview the draft before applying it. Applied settings are stored in this browser.</p><div><button type="button" class="secondary" id="profile-reset">Load defaults</button><button type="submit" class="primary" id="profile-save" disabled>Apply configuration</button></div></div>
         </form>
       </section>
 
