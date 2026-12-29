@@ -16,6 +16,7 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Adaptive policy verification:** analyzes the active profile over all six trusted grant tuples, identifies unreachable, shadowed, overlapping and redundant rules, generates policy-specific probes, and selects new follow-ups after a mismatch.
 - **Agent registry and permissions matrix:** manage up to eight declared identities, suspend/resume trusted demo agents, restrict exact read grants, inspect effective verdicts and filter audit activity by agent. Registration alone grants no authority.
 - **Policy impact preview:** compare the active and proposed profiles against the same trusted grants, synthetic boundary proposals, and verification expectations before applying a change.
+- **Verified remediation planner:** propose exact rule cleanups and narrowly scoped permission restrictions, compare each independently, hold unsafe candidates, and stage only reviewed fixes for a fresh impact preview.
 - **Public Hackmas sandbox:** isolated visitor simulations and a sanitized snapshot of an actual private connector assessment.
 - **Automated tests:** security decisions, fail-closed behaviour, API validation, session isolation and public request limits.
 
@@ -144,6 +145,21 @@ The preview evaluates at most 126 unique proposals against each profile, includi
 
 Applying is an explicit, browser-local step after previewing the validated draft; the interface requires a new preview after an edit or preset load. A proposed policy inconsistent with the independent policy oracle or the fixed ceiling cannot be applied through this interface. User-written expectation failures are shown for human review rather than silently overwritten; they are distinct from evaluator inconsistency. This is a demo workflow guard, not an authenticated server-side policy approval or commit protocol. The independent enforcement ceiling remains in force regardless of client behavior.
 
+## Review and stage remediation proposals
+
+Open **Remediation → Generate plan** to analyze the active profile. Instead of presenting only findings, Sentinel proposes exact, validated profile changes with evidence, predicted verdict transitions, and before/after rule or restriction details. Each proposal is tested separately against the same active profile, not against a cumulative set of changes.
+
+- **Policy cleanup:** remove unreachable, fully shadowed or redundant rules, or replace a broad wildcard with exact priority-winning grant predicates. Cleanups must preserve both the underlying ordered-rule decisions and the effective decisions, even when agent suspension or resource restrictions mask a rule.
+- **Verification intent:** when a user-authored expectation fails and requests a stricter verdict for an exact trusted grant, propose a targeted restriction only when expectations agree. Never change or remove the test to make it pass. Conflicting or permission-expanding expectations require manual review.
+- **Optional least privilege:** offer a research-agent GitHub metadata read restriction when that already authorized read is allowed. This is an optional policy choice, not a detected breach.
+- **Repository follow-up:** provide manual guidance from the latest matching assessment or sanitized, timestamped public snapshot. Branch protection, archived repository, and unavailable checks are evidence-based recommendations, not automated repository changes.
+
+The independent policy oracle and gateway compare each candidate before it is offered for staging. Sentinel holds candidates if either profile exhibits evaluator inconsistency or a ceiling violation, permissions become less restrictive, a previously passing test regresses, underlying cleanup decisions change, unrelated fields change, or the intended fix cannot be verified. A matching assessment with failed mandatory/adaptive integrity checks also prevents staging. Stale assessments are not used as evidence for the current profile; public connector evidence is historical. Up to six candidates and one baseline comparison run per plan, bounded by 1,764 simulated proposal evaluations. Additional candidates are counted as omitted. This is a finite check, not exhaustive proof of safety.
+
+Choose **Stage & preview impact** on a ready recommendation. If an unrelated draft is open, first save it through the normal review process or use **Revert draft to active**. Staging loads the exact proposed profile and requests a fresh impact comparison; it never applies it automatically. Only **Apply configuration** changes the browser-local profile. Applying a change invalidates the old remediation plan, so generate another plan to evaluate the next fix. Held and manual recommendations cannot be staged.
+
+API: `POST /policy/remediate` accepts a validated profile and returns a bounded plan, the source profile, provenance, independent comparison evidence, and a proposed profile only for stageable recommendations. It uses the latest saved assessment (session-local in public mode), when relevant, but makes no connector or adapter calls, writes no audit events, and cannot apply policy or modify GitHub. Exportable plans are advisory; they do not constitute production authorization.
+
 ## Architecture
 
 ```text
@@ -177,7 +193,8 @@ Public-demo mode is separate from the private operator mode. The same security e
 2. Click **Run assessment** to run thirteen mandatory synthetic checks plus adaptive policy-specific probes.
 3. Open **Agents**, register a fictional agent and observe that it receives no permissions. Restrict a research document or suspend a built-in agent, verify the matrix, preview policy impact and apply the reviewed draft. Rerun the assessment to see the changed scope.
 4. In **Policy lab**, test the document read, GitHub read preview, and prohibited export. Inspect each verdict, matching rule and execution status.
-5. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
+5. Load and apply the Policy review example, then generate a Remediation plan. Stage one verified rule cleanup, inspect its impact, and explicitly apply it. Generate a new plan to see the updated findings.
+6. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
 
 ### Safe deployment sequence
 
@@ -210,4 +227,4 @@ Remove the GitHub gateway URL from the public service environment as defense in 
 
 ## Status
 
-**Phase 10:** profile-scoped agent registry, lifecycle and exact read restrictions, validated permission matrix, per-agent audit filtering, adaptive verification and policy impact preview. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.
+**Phase 11:** bounded, independently verified remediation proposals with explicit stage/preview/apply, profile-scoped agent registry, lifecycle and exact read restrictions, validated permission matrix, per-agent audit filtering, adaptive verification and policy impact preview. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.
