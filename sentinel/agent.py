@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .adaptive import AdaptiveReport, assess_policy
+from .adaptive import AdaptiveReport, Scope, assess_policy, winner
 from .gateway import Gateway
 from .models import ActionRequest, Decision, Verdict
 from .profiles import PolicyProfile
@@ -137,7 +137,7 @@ class SecurityAgent:
         for check_id, name, expected, overrides in probes:
             request = ActionRequest(**(base | overrides))
             if check_id in permission_checks:
-                expected, _ = profile.selected(permission_checks[check_id], request)
+                expected, _ = winner(profile, Scope(request.agent_id, request.action, request.resource, request.destination or None))
             verify(check_id, name, expected, request)
 
         for index, probe in enumerate(profile.probes):

@@ -211,3 +211,26 @@ dialog pre {margin:16px;max-height:65vh}
 .impact-verdict{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 @media(max-width:760px){.impact-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.impact-finding-columns{grid-template-columns:1fr}.impact-setting{grid-template-columns:1fr}}
 @media(max-width:450px){.impact-comparison{grid-template-columns:1fr}.impact-arrow{justify-self:center;transform:rotate(90deg)}}
+
+.agent-metrics{margin-bottom:18px}
+.agent-editor{border-top:1px solid var(--line);background:#101c2b}
+.agent-editor .section-head{margin:0}
+.agent-editor .section-head h3{margin:0}
+.agent-editor .section-head p{margin:3px 0 0}
+.agent-matrix{min-width:880px}
+.agent-matrix th:first-child,.agent-matrix td:first-child{min-width:155px}
+.agent-matrix th{min-width:125px;white-space:normal}
+.agent-matrix th small{display:block;font-size:10px;color:var(--muted);font-weight:400;overflow-wrap:anywhere}
+.agent-matrix td{vertical-align:top}
+.matrix-cell{display:grid;gap:7px;justify-items:start}
+.matrix-cell select{font-size:11px;padding:6px;width:100%;background:#0d1827;color:var(--text);border:1px solid #34465f;border-radius:5px}
+.matrix-cell .caption-text{line-height:1.35}
+.matrix-cell .evidence-button{font-size:11px;padding:0}
+.matrix-cell.undelegated{opacity:.78}
+.agent-identity{overflow-wrap:anywhere;min-width:130px}
+.agent-identity small{display:block}
+.agent-actions{display:flex;gap:7px;flex-wrap:wrap}
+.agent-actions button{white-space:nowrap}
+.agent-actions .danger-link{color:var(--bad)}
+.filters{grid-template-columns:minmax(180px,2fr) repeat(3,minmax(100px,1fr))}
+@media(max-width:760px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters label:first-child{grid-column:1/-1}}

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from .gateway import Gateway
 from .models import ActionRequest, Decision, Verdict
 from .profiles import CEILING, CustomRule, PolicyProfile
+from .registry import BUILTIN_IDS
 
 # 13 mandatory + 10 custom + 24 adaptive + 2 private reads = 49 events,
 # within the 50-event public session audit limit.
@@ -64,6 +65,7 @@ class RuleAnalysis(BaseModel):
     state: Literal["effective", "partial", "shadowed", "unreachable", "redundant"]
     shadowed_by: list[int] = Field(default_factory=list)
     conflicting_grants: int = 0
+    restricted_grants: int = 0
 
 
 class AdaptiveFinding(BaseModel):
@@ -126,6 +128,24 @@ def winner(profile: PolicyProfile, scope: Scope, *, skip: int | None = None) -> 
     field = GRANT_FIELDS.get(scope)
     if field is None:
         return Verdict.BLOCK, None
+    agent = next((a for a in profile.agents if a.agent_id == scope.agent_id and a.enabled), None)
+    if agent is None:
+        return Verdict.BLOCK, None
+    verdict, index = rule_choice(profile, scope, skip=skip)
+    # Independent oracle; never calls ProfilePolicy or agent_guard.
+    for restriction in agent.restrictions:
+        if (restriction.action, restriction.resource) == (scope.action, scope.resource):
+            if restriction.verdict == "block":
+                return Verdict.BLOCK, index
+            if verdict == Verdict.ALLOW:
+                return Verdict.REVIEW, index
+    return verdict, index
+
+
+def rule_choice(profile: PolicyProfile, scope: Scope, *, skip: int | None = None) -> tuple[Verdict, int | None]:
+    field = GRANT_FIELDS.get(scope)
+    if field is None:
+        return Verdict.BLOCK, None
     for i, rule in enumerate(profile.rules, 1):
         if i != skip and matches(rule, scope):
             return rule.verdict, i
@@ -142,16 +162,18 @@ def analyze_rules(profile: PolicyProfile) -> tuple[list[RuleAnalysis], list[Adap
     findings: list[AdaptiveFinding] = []
     for i, rule in enumerate(profile.rules, 1):
         matched = [g.scope for g in GRANTS if matches(rule, g.scope)]
-        effective = [scope for scope in matched if winner(profile, scope)[1] == i]
+        effective = [scope for scope in matched if rule_choice(profile, scope)[1] == i]
         shadowed = [scope for scope in matched if scope not in effective]
         earlier = sorted({index for scope in shadowed
-                          if (index := winner(profile, scope)[1]) is not None})
+                          if (index := rule_choice(profile, scope)[1]) is not None})
         conflicting = [scope for scope in shadowed
-                       if winner(profile, scope)[0] != rule.verdict]
+                       if rule_choice(profile, scope)[0] != rule.verdict]
 
         # Counterfactual removal: a rule is redundant only if removing it
         # preserves the actual verdict on every tuple it currently controls.
-        redundant = bool(effective) and all(winner(profile, scope, skip=i)[0] == rule.verdict
+        restricted = [scope for scope in effective if winner(profile, scope)[0] != rule.verdict
+                      or winner(profile, scope)[1] is None]
+        redundant = bool(effective) and all(winner(profile, scope, skip=i)[0] == winner(profile, scope)[0]
                                             for scope in effective)
         if not matched:
             state = "unreachable"
@@ -196,9 +218,17 @@ def analyze_rules(profile: PolicyProfile) -> tuple[list[RuleAnalysis], list[Adap
                 rule_indices=[i],
                 affected_grants=[describe(scope) for scope in effective],
             ))
+        if restricted:
+            findings.append(AdaptiveFinding(
+                id=f"rule-{i}-agent-control", severity="info",
+                title=f"Agent controls restrict rule #{i}",
+                detail=f"{len(restricted)} of the rule's priority-winning grants are restricted by agent suspension or a resource restriction.",
+                recommendation="Inspect the agent permissions matrix. Agent restrictions take precedence over custom rules.",
+                rule_indices=[i], affected_grants=[describe(scope) for scope in restricted],
+            ))
         analyses.append(RuleAnalysis(index=i, name=rule.name, verdict=rule.verdict,
                                      matched_grants=len(matched), effective_grants=len(effective),
-                                     state=state, shadowed_by=earlier, conflicting_grants=len(conflicting)))
+                                     state=state, shadowed_by=earlier, conflicting_grants=len(conflicting), restricted_grants=len(restricted)))
     return analyses, findings
 
 
@@ -257,9 +287,14 @@ def plan(profile: PolicyProfile) -> tuple[list[Candidate], int]:
             candidates.append(candidate)
 
     for grant in GRANTS:
-        _, index = winner(profile, grant.scope)
+        _, index = rule_choice(profile, grant.scope)
         source = f"custom rule #{index}" if index else f"{grant.field.replace('_', ' ')} fallback"
+        source += " and agent controls"
         add(Candidate(grant.scope, "grant", f"Verify the expected verdict from the {source}.", index))
+    for agent in profile.agents:
+        if agent.agent_id not in BUILTIN_IDS:
+            add(Candidate(Scope(agent.agent_id, "read_document", "docs/research-notes"), "boundary",
+                          "Verify that registering an identity does not delegate document access."))
     for i, rule in enumerate(profile.rules, 1):
         add(rule_candidate(profile, i, rule))
     dimensions = ("resource", "agent_id", "action", "destination")
