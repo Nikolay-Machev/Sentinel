@@ -1,7 +1,7 @@
 """Custom rules, profiles and test suites remain inside the read-only boundary."""
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -13,7 +13,7 @@ from sentinel.profiles import PolicyProfile
 def setup(tmp_path, monkeypatch):
     gateway = Gateway(PolicyEngine(), AuditLog(tmp_path / "audit.jsonl"))
     monkeypatch.setattr(api, "gateway", gateway)
-    return TestClient(api.app), gateway
+    return private_client(api.app), gateway
 
 
 def rule(verdict="review", resource="docs/research-notes", **fields):

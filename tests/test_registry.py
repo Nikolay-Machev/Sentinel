@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.helpers import private_client
 from pydantic import ValidationError
 
 from sentinel import api
@@ -170,7 +171,7 @@ def test_api_enforces_registry_and_assessment_verifies_suspension(tmp_path,monke
     monkeypatch.setattr(api,"gateway",g)
     monkeypatch.setattr(api,"PUBLIC_DEMO",False)
     p=draft(suspend=True,inspect_repository=False,inspect_branch=False,rules=[broad_allow()])
-    client=TestClient(api.app)
+    client=private_client(api.app)
     with patch("sentinel.gateway.execute") as execute:
         matrix=client.post("/agents/matrix",json=p.model_dump(mode="json"))
         assert matrix.status_code==200 and matrix.json()["allowed"]==2

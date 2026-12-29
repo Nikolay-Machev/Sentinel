@@ -60,6 +60,7 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 | [`remediation.py`](../sentinel/remediation.py), [`versioning.py`](../sentinel/versioning.py) | Verified candidates and restore previews |
 | [`audit.py`](../sentinel/audit.py), [`reports.py`](../sentinel/reports.py) | Private audit and assessment persistence |
 | [`demo.py`](../sentinel/demo.py), [`demo_evidence.py`](../sentinel/demo_evidence.py) | Public session controls and sanitized connector evidence |
+| [`auth.py`](../sentinel/auth.py) | Private operator transport, authentication and session boundary |
 | [`api.py`](../sentinel/api.py), [dashboard](../sentinel/static/) | FastAPI routes, dashboard, browser-local profiles and version journal |
 | [Default policy](../policies/default.yaml), [tests](../tests/) | Code-owned policy and regression suite |
 
@@ -67,6 +68,7 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 
 | Boundary | Current design | Limitation |
 | --- | --- | --- |
+| Operator access | Fail-closed deployment token, opaque expiring browser sessions, same-origin mutation checks and validated transport | Single shared operator role, no federated identity or multi-user separation |
 | Agent identity | Declared IDs with finite delegated grants | No verified workload identity; IDs are not credentials |
 | Policy | Trusted baseline and independent fixed ceiling; validated per-request restrictions | Browser profile is not the authoritative organization policy |
 | Execution | Allowlisted adapters with policy checks before dispatch | No OS-level sandbox or protection for tools called outside Sentinel |
@@ -81,7 +83,7 @@ The [deployment guide](deployment.md) explains how to verify private mode and co
 
 The next development direction is an **authenticated central control plane with distributed policy enforcement**. This is the product vision, not part of the current release.
 
-1. **Trusted identities and administration:** authenticate operators and workloads, bind each workload to scoped credentials and isolate organizational tenants.
+1. **Trusted identities and administration:** extend single-operator authentication to distinct administrators, roles and verified workloads; bind each workload to scoped credentials and isolate organizational tenants.
 2. **Authoritative policy lifecycle:** server-owned revisions, revision-based concurrency control, authenticated approvals and integrity-protected history.
 3. **Distributed enforcement:** lightweight enforcement points adjacent to agent runtimes, service adapters with scoped credentials, policy distribution and explicit failure/availability semantics.
 4. **Audit and observability:** durable, structured evidence storage, policy-version provenance, cross-agent analysis, alerting and privacy-aware retention.

@@ -3,6 +3,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -111,7 +112,7 @@ def test_public_restore_preview_validated_rate_limited_and_isolated(monkeypatch,
 
 
 def test_dashboard_includes_versioning_controls():
-    client=TestClient(api.app)
+    client=private_client(api.app)
     html=client.get("/").text
     assert '/static/versions.js' in html
     assert 'id="view-versions"' in html and 'id="restore-confirm"' in html

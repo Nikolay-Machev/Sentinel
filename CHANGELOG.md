@@ -9,6 +9,12 @@ Sentinel is a prototype. This summary records the major capabilities of the curr
 - Restore preview, explicit acknowledgement and rollback as a new version.
 - Expanded tests for versioning, journal integrity checks and stale-tab handling.
 
+## Post-v0.12 hardening
+
+- Private operator authentication with an explicit deployment token, strict origin/transport checks, expiring revocable sessions and Bearer clients.
+- Anonymous access to private execution, policy, audit and report endpoints denied before dispatch. Public demo remains separate.
+- Updated local and Sprite deployment instructions; no additional infrastructure or paid model required.
+
 ## Earlier Hackmas milestones
 
 - Default-deny policy and allowlisted execution gateway, structured decision audit and fixed safe/unsafe scenarios.

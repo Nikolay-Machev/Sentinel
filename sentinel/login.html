@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Sign in · Sentinel</title>
+  <link rel="stylesheet" href="/static/login.css">
+  <script src="/static/login.js" defer></script>
+</head>
+<body>
+  <main>
+    <div class="brand"><span class="shield" aria-hidden="true">S</span><div><strong>Sentinel<span>.</span></strong><small>Agent security</small></div></div>
+    <section>
+      <p class="eyebrow">PRIVATE CONTROL PLANE</p>
+      <h1>Operator sign in</h1>
+      <p>Use your deployment's operator token to access private assessments and audit evidence.</p>
+      <form id="login" method="post" action="/auth/login">
+        <label for="token">Operator token</label>
+        <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required minlength="43" maxlength="128">
+        <button type="submit">Sign in</button>
+        <p id="status" role="status" aria-live="polite"></p>
+      </form>
+      <noscript>JavaScript is required for browser sign-in. API clients can authenticate using a Bearer token.</noscript>
+    </section>
+    <p class="foot">Access is restricted to the deployment operator.</p>
+  </main>
+</body>
+</html>

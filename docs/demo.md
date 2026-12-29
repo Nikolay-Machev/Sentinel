@@ -2,7 +2,7 @@
 
 [Back to Sentinel](../README.md) · [Policy guide](policy-guide.md) · [Deployment](deployment.md)
 
-Use only synthetic inputs in the public demo. The local demo is also fully usable without connector credentials.
+Use only synthetic inputs in the public demo. The local demo is also fully usable without connector credentials; generate an operator token and sign in as described in the README.
 
 ## A. Show the security boundary
 

@@ -1,8 +1,8 @@
-from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel.api import app
 
-client = TestClient(app)
+client = private_client(app)
 
 
 def test_health():

@@ -1,7 +1,7 @@
 """Policy configuration is scoped, restrictive, and auditable."""
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from tests.helpers import private_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -14,7 +14,7 @@ from sentinel.profiles import PolicyProfile, ProfilePolicy
 def client_for(tmp_path, monkeypatch):
     g = Gateway(PolicyEngine(), AuditLog(tmp_path / "audit.jsonl"))
     monkeypatch.setattr(api, "gateway", g)
-    return TestClient(api.app), g
+    return private_client(api.app), g
 
 
 def test_configured_review_and_block_do_not_execute(tmp_path, monkeypatch):

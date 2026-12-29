@@ -779,7 +779,7 @@ function configChanged() {
   $("profile-status").textContent="Unsaved changes. Preview impact before applying configuration.";
 }
 async function validateDraft(p) {
-  const r=await fetch("/policy/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
+  const r=await authenticatedFetch("/policy/validate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});
   if(!r.ok){
     if(r.status===422){
       const result=await r.json();
@@ -811,7 +811,7 @@ async function previewImpact(p) {
   $("impact-note").textContent="Evaluating both policies against the same bounded set of synthetic proposals.";
   const current=copy(state.profile),draft=copy(p),restore=state.restore;
   try {
-    const response=await fetch(restore?"/policy/restore-preview":"/policy/impact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({current,proposed:draft})});
+    const response=await authenticatedFetch(restore?"/policy/restore-preview":"/policy/impact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({current,proposed:draft})});
     if(!response.ok){
       if(response.status===422){
         const result=await response.json(),first=result.detail?.[0];
@@ -944,8 +944,13 @@ function lockButtons() {
   updateRemediationControls();updateVersionControls();
 
 }
+async function authenticatedFetch(path, options={}) {
+  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",...options});
+  if(response.status===401){location.replace("/login");throw new Error("Operator session expired.");}
+  return response;
+}
 async function request(path, options={}) {
-  const r = await fetch(path, {cache:"no-store", ...options});
+  const r = await authenticatedFetch(path, {cache:"no-store", ...options});
   if (r.status===429) throw new Error("Demo rate limit reached. Please wait a minute.");
   if (!r.ok) throw new Error("Request failed (HTTP "+r.status+").");
   return r.json();
@@ -1343,7 +1348,10 @@ async function refresh() {
   const ok = result[0].status==="fulfilled" && result[0].value.status==="ok";
   const h = $("health"); h.className = "health "+(ok?"up":"down");
   h.replaceChildren(el("span",undefined,"status-dot"),document.createTextNode(ok?"Service online":"Service unavailable"));
-  if(ok) state.publicDemo=result[0].value.mode==="public-demo";
+  if(ok) {
+    state.publicDemo=result[0].value.mode==="public-demo";
+    $("logout-button").hidden=state.publicDemo;
+  }
   if(result[3].status==="fulfilled")state.demoEvidence=result[3].value;
   renderDemo();
   if (result[1].status==="fulfilled") {
@@ -1425,6 +1433,15 @@ function download() {
 }
 window.addEventListener("hashchange", navigate);
 $("refresh-button").addEventListener("click",refresh);
+window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
+$("logout-button").addEventListener("click",async()=>{
+  const button=$("logout-button");
+  button.disabled=true;
+  try {
+    await request("/auth/logout",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    location.replace("/login");
+  } catch {notice("Could not sign out. Try again.","error");button.disabled=false;}
+});
 $("assess-button").addEventListener("click",runAssessment);
 $("download-report").addEventListener("click",download);
 $("close-evidence").addEventListener("click",()=>$("evidence-dialog").close());
