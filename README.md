@@ -17,6 +17,7 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Agent registry and permissions matrix:** manage up to eight declared identities, suspend/resume trusted demo agents, restrict exact read grants, inspect effective verdicts and filter audit activity by agent. Registration alone grants no authority.
 - **Policy impact preview:** compare the active and proposed profiles against the same trusted grants, synthetic boundary proposals, and verification expectations before applying a change.
 - **Verified remediation planner:** propose exact rule cleanups and narrowly scoped permission restrictions, compare each independently, hold unsafe candidates, and stage only reviewed fixes for a fresh impact preview.
+- **Policy history and verified rollback:** keep 20 applied snapshots with version lineage, compare any retained pair, and restore a complete earlier policy as a new version after fresh verification and explicit confirmation.
 - **Public Hackmas sandbox:** isolated visitor simulations and a sanitized snapshot of an actual private connector assessment.
 - **Automated tests:** security decisions, fail-closed behaviour, API validation, session isolation and public request limits.
 
@@ -33,6 +34,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m pytest -q
+# Optional: test the browser journal with Node.js 22+ (no dependencies)
+node --test tests/test_versions.cjs
 uvicorn sentinel.api:app --host 127.0.0.1 --port 8000
 ```
 
@@ -106,7 +109,7 @@ Add up to ten custom verification tests to the profile, each with an independent
 
 Choose the Balanced, Strict review, Simulation only, or Policy review example preset as a starting point. Name and apply a profile to store it in the local library (up to eight named configurations). Export the active profile as JSON, or import a JSON file to the editor. Loading/importing never applies a policy automatically. The server validates drafts without executing or auditing a tool call, and settings are validated again on every use.
 
-**Preview impact** must successfully compare the exact draft with the current profile before **Apply configuration** becomes available. Any subsequent edit invalidates the comparison. Loading defaults also edits only the draft. Applying stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
+**Preview impact** must successfully compare the exact draft with the current profile before **Apply configuration** becomes available. Any subsequent edit invalidates the comparison. Loading defaults also edits only the draft. Applying writes the profile and version history together into a browser-local journal and sends the active snapshot with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
 
 In **Policy lab**, a custom verification probe lets you modify agent ID, action, resource, destination, and expected verdict. It is always a non-executing simulation, even if its result is Allow. Use synthetic input only. In private mode the request is logged to disk; in public mode it is temporarily retained in the visitor's session.
 
@@ -160,6 +163,21 @@ Choose **Stage & preview impact** on a ready recommendation. If an unrelated dra
 
 API: `POST /policy/remediate` accepts a validated profile and returns a bounded plan, the source profile, provenance, independent comparison evidence, and a proposed profile only for stageable recommendations. It uses the latest saved assessment (session-local in public mode), when relevant, but makes no connector or adapter calls, writes no audit events, and cannot apply policy or modify GitHub. Exportable plans are advisory; they do not constitute production authorization.
 
+## Policy history and verified rollback
+
+Open **Policy history** to inspect the applied configuration's complete version timeline. The initial snapshot captures the current default or migrates the existing browser-local active profile; it is explicitly labeled unverified historically. Each subsequent meaningful application appends a new version with a monotonically increasing local version number, parent version, timestamp, exact full profile, server-produced profile identifier and a summary of the fresh impact comparison. Rules, custom expectations, fallback verdicts, live-verification options, and complete agent records and restrictions are included. Unapplied drafts, imports, comparisons, assessments and no-op changes do not create versions.
+
+- **Compare versions:** choose any two retained versions and compare them in the selected direction using the current policy engine and independent oracle. Inspect exact configuration field differences, effective permission transitions, outside-ceiling denial counts, and prior-test impact. Export the full comparison or the retained history as JSON. Comparisons do not modify the active profile or draft.
+- **Stage restore:** select an older, different snapshot. If another draft is open, apply it or use Revert draft to active first. The complete historical profile is staged without edits, then sent for a fresh restore preview. Historic review evidence is not treated as proof of present safety.
+- **Review and confirm:** the server compares both profiles against today's delegation ceiling and independent oracle. A current or proposed engine inconsistency prevents a restore; permission relaxations, removed/changed or failing tests, changes to verification settings, registry or ordered rules are disclosed as warnings. Restoring can re-enable a previously delegated read but cannot create capabilities outside the ceiling. All restores require an explicit acknowledgement and a separate **Restore as new version** click. Editing the historical draft cancels the restore marker and invalidates its preview.
+- **Preserve lineage:** the restore becomes a new version whose parent is the previously applied version and whose restore source is the selected historical version. Neither original snapshot is modified. The exact old policy is restored, not merged with the current one; subsequent decisions use the restored policy.
+
+API: `POST /policy/restore-preview` accepts `{"current": <profile>, "proposed": <profile>}` and returns the current bounded simulated comparison, restore readiness, blockers and warnings. This is a **stateless preview**, not a trusted rollback or commit endpoint. The browser never submits historic approval evidence as authority. No connector or adapter calls, audit writes, or external state changes are performed.
+
+The journal retains the latest 20 versions in a single localStorage record containing both the active snapshot and history; when applying a new version the oldest may be pruned. Version numbers are not reused. Older parent or restore-source numbers may remain as references to pruned snapshots. Export history before pruning if it matters; only individual profiles are importable through Configuration (importing history as administrator evidence is intentionally unsupported). A failed journal write leaves the previously applied policy and history unchanged. Invalid history is not silently overwritten; the UI disables apply and gateway actions until the storage issue is resolved. Stale tabs are prompted to reload when another tab changes the journal, with an additional check before applying or invoking gateway actions. Browser storage has no cross-tab transaction, and metadata can be modified or cleared by the user.
+
+**Trust boundary:** the journal is local to an origin/browser, not server-owned, signed, immutable, multi-user or tamper-evident. It is a prototype policy lifecycle workflow, not enterprise change management or durable audit evidence. Historical profile compatibility depends on the current profile schema and delegation ceiling. A production implementation would require authenticated operators, a transactionally versioned policy store, signed or otherwise integrity-protected revision records, and authorization/policy distribution to enforcement points. The public sandbox's request and session limits remain unchanged.
+
 ## Architecture
 
 ```text
@@ -194,7 +212,8 @@ Public-demo mode is separate from the private operator mode. The same security e
 3. Open **Agents**, register a fictional agent and observe that it receives no permissions. Restrict a research document or suspend a built-in agent, verify the matrix, preview policy impact and apply the reviewed draft. Rerun the assessment to see the changed scope.
 4. In **Policy lab**, test the document read, GitHub read preview, and prohibited export. Inspect each verdict, matching rule and execution status.
 5. Load and apply the Policy review example, then generate a Remediation plan. Stage one verified rule cleanup, inspect its impact, and explicitly apply it. Generate a new plan to see the updated findings.
-6. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
+6. Open Policy history, compare the current version with an earlier one, stage a restore, review its warnings, confirm and restore as a new version. Inspect the retained lineage.
+7. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
 
 ### Safe deployment sequence
 
@@ -227,4 +246,4 @@ Remove the GitHub gateway URL from the public service environment as defense in 
 
 ## Status
 
-**Phase 11:** bounded, independently verified remediation proposals with explicit stage/preview/apply, profile-scoped agent registry, lifecycle and exact read restrictions, validated permission matrix, per-agent audit filtering, adaptive verification and policy impact preview. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.
+**Phase 12:** browser-local policy version history, exact version comparisons and freshly verified, explicitly confirmed rollback; bounded, independently verified remediation proposals with explicit stage/preview/apply, profile-scoped agent registry, lifecycle and exact read restrictions, validated permission matrix, per-agent audit filtering, adaptive verification and policy impact preview. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.

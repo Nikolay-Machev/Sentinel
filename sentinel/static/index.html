@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sentinel · Security control plane</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=0.11">
-  <script src="/static/dashboard.js?v=0.11" defer></script>
+  <link rel="stylesheet" href="/static/dashboard.css?v=0.12">
+  <script src="/static/versions.js?v=0.12" defer></script>
+  <script src="/static/dashboard.js?v=0.12" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -22,6 +23,7 @@
       <a href="#remediation" class="nav-link" data-view="remediation"><span class="nav-icon" aria-hidden="true">✧</span>Remediation</a>
       <a href="#agents" class="nav-link" data-view="agents"><span class="nav-icon" aria-hidden="true">◎</span>Agents</a>
       <a href="#settings" class="nav-link" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Configuration</a>
+      <a href="#versions" class="nav-link" data-view="versions"><span class="nav-icon" aria-hidden="true">↶</span>Policy history</a>
       <a href="#policy" class="nav-link" data-view="policy"><span class="nav-icon" aria-hidden="true">◇</span>Policy lab</a>
       <a href="#audit" class="nav-link" data-view="audit"><span class="nav-icon" aria-hidden="true">≡</span>Audit log</a>
     </nav>
@@ -30,7 +32,7 @@
         <div class="integration-icon" aria-hidden="true">GH</div>
         <div><strong>GitHub connector</strong><span id="connector-state">Not checked yet</span></div>
       </div>
-      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.11</span></div>
+      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.12</span></div>
     </div>
   </aside>
   <main id="main" class="main" tabindex="-1">
@@ -155,8 +157,42 @@
         <div class="config-actions"><p id="agent-status" role="status">Registry edits affect the draft only. Preview the complete configuration before applying.</p><div><button type="button" class="secondary" id="agent-reset">Reset registry draft</button><button type="button" class="primary" id="agent-review">Review policy impact →</button></div></div>
       </section>
 
+      <section id="view-versions" class="view" hidden aria-labelledby="page-title">
+        <div class="profile-strip"><span id="versions-active">Active version</span><a href="#settings" class="text-link">Open configuration →</a></div>
+        <article class="panel">
+          <div class="panel-header"><div><h2>Version history</h2><p>Each applied configuration is a snapshot. Restoring an older one creates a new version.</p></div><span id="versions-status" class="pill neutral">Browser-local</span></div>
+          <div class="config-body">
+            <div class="adaptive-metrics version-metrics" id="versions-metrics"></div>
+            <div class="compact-actions"><button type="button" id="versions-export" class="secondary small">Export history JSON</button><button type="button" id="versions-reload" class="secondary small" hidden>Reload workspace</button></div>
+            <p id="versions-note" class="footnote" role="status"></p>
+          </div>
+          <div class="table-scroll"><table class="version-table"><thead><tr><th>Version / date</th><th>Configuration</th><th>Source</th><th>Reviewed changes</th><th>Actions</th></tr></thead><tbody id="versions-rows"></tbody></table></div>
+        </article>
+        <article class="panel">
+          <div class="panel-header"><div><h2>Compare versions</h2><p>Evaluate any two retained snapshots under today's policy engine. The comparison does not edit a draft.</p></div><span class="pill neutral" id="versions-compare-status">Not compared</span></div>
+          <div class="config-body">
+            <div class="profile-workspace-grid">
+              <label class="setting-field">From version<select id="versions-from"></select></label>
+              <label class="setting-field">To version<select id="versions-to"></select></label>
+            </div>
+            <div class="compact-actions"><button type="button" id="versions-compare" class="primary">Compare versions</button><button type="button" id="versions-compare-export" class="secondary small" disabled>Export comparison</button></div>
+            <p id="versions-compare-note" class="footnote" role="status">Select two versions to inspect differences.</p>
+          </div>
+          <div id="versions-comparison" hidden>
+            <div id="versions-compare-metrics" class="impact-metrics"></div>
+            <div class="impact-warnings" id="versions-compare-warnings"></div>
+            <div class="adaptive-subhead"><h3>Effective trusted grants</h3><span class="caption-text">From → To</span></div>
+            <div class="table-scroll"><table><thead><tr><th>Agent / resource</th><th>From verdict</th><th>To verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="versions-grants"></tbody></table></div>
+            <div class="adaptive-subhead"><h3>Configuration differences</h3><span class="caption-text">Exact saved field values</span></div>
+            <div id="versions-diff" class="config-body"></div>
+          </div>
+        </article>
+        <p class="footnote">History is bounded, stored only in this browser, and not tamper-proof or a server-side administrative audit. Export it to retain older snapshots.</p>
+      </section>
+
       <section id="view-settings" class="view" hidden aria-labelledby="page-title">
         <form id="profile-form">
+          <div class="profile-strip"><span id="config-version">Active version</span><a href="#versions" class="text-link">Policy history →</a></div>
           <article class="panel">
             <div class="panel-header"><div><h2>Profile workspace</h2><p>Build, save, and reuse policies in this browser.</p></div><span class="pill info" id="profile-current">Balanced active</span></div>
             <div class="config-body">
@@ -243,6 +279,15 @@
                 <summary>Rule analysis comparison</summary>
                 <div id="impact-rule-findings" class="impact-finding-columns"></div>
               </details>
+            </div>
+          </article>
+          <article id="restore-panel" class="panel" hidden>
+            <div class="panel-header"><div><h2>Restore historical configuration</h2><p id="restore-target"></p></div><span id="restore-status" class="pill neutral">Not verified</span></div>
+            <div class="config-body">
+              <p id="restore-note" class="footnote" role="status"></p>
+              <div id="restore-alerts" class="impact-warnings restore-alerts"></div>
+              <label class="toggle-row" id="restore-confirm-row" hidden><input type="checkbox" id="restore-confirm"><span><strong>I reviewed the restore impact and intend these changes</strong><small>Restoring can undo restrictions, tests and agent lifecycle settings. This creates a new version, not a deletion.</small></span></label>
+              <div class="compact-actions"><button type="button" class="secondary small" id="restore-cancel">Cancel restore</button></div>
             </div>
           </article>
           <div class="config-actions"><p id="profile-status" role="status">Preview the draft before applying it. Applied settings are stored in this browser.</p><div><button type="button" class="secondary" id="profile-discard">Revert draft to active</button><button type="button" class="secondary" id="profile-reset">Load defaults</button><button type="submit" class="primary" id="profile-save" disabled>Apply configuration</button></div></div>
