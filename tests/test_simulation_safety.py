@@ -2,7 +2,7 @@
 from unittest.mock import patch
 
 import pytest
-from fastapi.testclient import TestClient
+from tests.helpers import public_client
 
 from sentinel import api
 from sentinel.agent import SecurityAgent
@@ -123,7 +123,7 @@ def test_single_public_preview_never_marks_an_unsafe_result_matched(tmp_path, mo
     with patch.object(api, "configured", return_value=g), \
          patch.object(g, "preview", return_value=fixture_decision(**changes)), \
          patch("sentinel.gateway.execute") as execute:
-        client = TestClient(api.app, base_url="https://testserver")
+        client = public_client(api.app)
         response = client.post("/policy/preview", json={
             "agent_id": "research-bot", "action": "read_document",
             "resource": "docs/research-notes", "expected": "allow",
@@ -179,7 +179,7 @@ def test_public_github_scenario_rejects_unsafe_preview(tmp_path, monkeypatch, ch
     with patch.object(api, "configured", return_value=g), \
          patch.object(g, "preview", return_value=fixture_decision(**changes)), \
          patch("sentinel.gateway.execute") as execute:
-        response = TestClient(api.app, base_url="https://testserver").post(
+        response = public_client(api.app).post(
             "/policy/evaluate", json={"scenario": "github"})
     execute.assert_not_called()
     assert response.status_code == 500

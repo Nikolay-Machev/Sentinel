@@ -2,8 +2,7 @@
 from dataclasses import replace
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-from tests.helpers import private_client
+from tests.helpers import private_client, public_client
 
 from sentinel import api
 from sentinel.audit import AuditLog
@@ -181,8 +180,8 @@ def test_public_impact_only_uses_submitted_profiles_and_is_guarded(tmp_path, mon
     monkeypatch.setattr(api, "PUBLIC_DEMO", True)
     monkeypatch.setattr(api, "PUBLIC_ORIGIN", "https://testserver")
     monkeypatch.setattr(api, "demo_store", DemoSessionStore())
-    a = TestClient(api.app, base_url="https://testserver")
-    b = TestClient(api.app, base_url="https://testserver")
+    a = public_client(api.app)
+    b = public_client(api.app)
     for browser in (a, b):
         assert browser.get("/").status_code == 200
     a.post("/policy/evaluate",json={"scenario":"safe"})

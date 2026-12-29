@@ -7,7 +7,7 @@
   <title>Sentinel · Security control plane</title>
   <link rel="stylesheet" href="/static/dashboard.css?v=0.12">
   <script src="/static/versions.js?v=0.12" defer></script>
-  <script src="/static/dashboard.js?v=0.12" defer></script>
+  <script src="/static/dashboard.js?v=0.12.2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -47,7 +47,7 @@
       </div>
       <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
       <div id="demo-banner" class="demo-banner" hidden>
-        <div><strong>Public Hackmas sandbox</strong><p>Experiment with real policy enforcement and synthetic tests. Remote reads are disabled for visitors; audit history is temporary and isolated to this browser session.</p></div>
+        <div><strong>Public Hackmas sandbox</strong><p>Experiment with real policy enforcement and synthetic tests. Remote reads are disabled for visitors; audit history is temporary and isolated to this browser session. Sessions expire after inactivity.</p></div>
         <a class="text-link" href="#policy">Try a policy test →</a>
       </div>
 
@@ -338,5 +338,10 @@
   </main>
 </div>
 <dialog id="evidence-dialog"><div class="dialog-header"><h2 id="evidence-title">Evidence</h2><button id="close-evidence" class="secondary small" type="button" aria-label="Close evidence">Close ✕</button></div><pre id="evidence-content" tabindex="0"></pre></dialog>
+<dialog id="demo-session-dialog" aria-labelledby="demo-session-title">
+  <div class="dialog-header"><h2 id="demo-session-title">Demo session ended</h2></div>
+  <div class="config-body"><p>Your temporary assessment and audit history have expired, or the service restarted. Start a new session to continue. Saved local policy configurations remain on this browser; unsaved edits may be lost.</p>
+  <button id="demo-restart" class="primary" type="button">Start a new session</button></div>
+</dialog>
 </body>
 </html>

@@ -11,6 +11,8 @@ Sentinel is a prototype. This summary records the major capabilities of the curr
 
 ## Post-v0.12 hardening
 
+- Public sandbox admits sessions only on dashboard navigation, protects active visitors from eviction, and enforces idle/absolute expiry, strict route and origin checks, concurrent work and serialized evidence budgets.
+
 - Private operator authentication with an explicit deployment token, strict origin/transport checks, expiring revocable sessions and Bearer clients.
 - Anonymous access to private execution, policy, audit and report endpoints denied before dispatch. Public demo remains separate.
 - Updated local and Sprite deployment instructions; no additional infrastructure or paid model required.

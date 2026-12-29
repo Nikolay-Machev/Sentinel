@@ -31,7 +31,7 @@ def setup(tmp_path, monkeypatch):
 
 
 def client():
-    browser = TestClient(api.app, base_url=ORIGIN)
+    browser = TestClient(api.app, base_url=ORIGIN, headers={"Origin": ORIGIN})
     page = browser.get("/")
     assert page.status_code == 200
     cookie = page.headers["set-cookie"]
@@ -116,7 +116,7 @@ def test_request_guards(tmp_path, monkeypatch):
                      headers={"Content-Type": "application/json"})
     assert r.status_code == 413
     assert browser.post("/policy/validate", json={}, headers={"Origin": ORIGIN}).status_code == 200
-    for _ in range(MAX_SESSION_POSTS - 5):
+    for _ in range(MAX_SESSION_POSTS - 3):
         assert browser.post("/policy/validate", json={}).status_code == 200
     r = browser.post("/policy/validate", json={})
     assert r.status_code == 429 and r.headers["retry-after"] == "60"
@@ -124,22 +124,37 @@ def test_request_guards(tmp_path, monkeypatch):
 
 
 def test_session_store_expiry_and_global_limits():
+    from sentinel.demo import DemoRejection
+    import pytest
+
     now = [0.]
     store = DemoSessionStore(clock=lambda: now[0])
-    key, session, fresh = store.get("attacker-chosen")
-    assert fresh and key != "attacker-chosen"
-    assert store.get(key) == (key, session, False)
+    lease = store.acquire("attacker-chosen", navigation=True)
+    key, session = lease.cookie, lease.session
+    assert key != "attacker-chosen"
+    store.release(lease)
     for _ in range(MAX_SESSION_POSTS):
-        assert store.allow_post(session)
-    assert not store.allow_post(session)
+        store.release(store.acquire(key, post=True))
+    with pytest.raises(DemoRejection) as exc:
+        store.acquire(key, post=True)
+    assert exc.value.status == 429
     for i in range(MAX_GLOBAL_POSTS - MAX_SESSION_POSTS):
-        assert store.allow_post(store.get(None)[1])
-    assert not store.allow_post(store.get(None)[1])
+        if i % MAX_SESSION_POSTS == 0:
+            lease = store.acquire(None, navigation=True)
+            other = lease.cookie
+            store.release(lease)
+        store.release(store.acquire(other, post=True))
+    lease = store.acquire(None, navigation=True)
+    other = lease.cookie
+    store.release(lease)
+    with pytest.raises(DemoRejection) as exc:
+        store.acquire(other, post=True)
+    assert exc.value.status == 429
     assert len(store.sessions) <= MAX_SESSIONS
     now[0] = SESSION_TTL + 1
-    new_key, new_session, fresh = store.get(key)
-    assert fresh and new_key != key and not new_session.audit.recent()
-    assert len(store.sessions) == 1 and store.allow_post(new_session)
+    new = store.acquire(key, navigation=True)
+    assert new.cookie != key and not new.session.audit.recent()
+    store.release(new)
 
 
 def test_public_evidence_is_small_and_requires_verified_read(tmp_path, monkeypatch):

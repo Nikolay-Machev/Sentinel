@@ -1,107 +1,258 @@
-"""Bounded, anonymous public-demo sessions. No private filesystem access."""
+"""Bounded anonymous sessions; admission precedes body buffering and execution."""
 import asyncio
-from collections import OrderedDict, deque
+import json
+import re
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from secrets import token_urlsafe
 from threading import Lock
 from time import monotonic
 from typing import Callable
+from urllib.parse import urlsplit
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 
 from .agent import Assessment
 from .models import ActionRequest, Decision, Event
 
-COOKIE = "sentinel_demo_session"
-SESSION_TTL = 30 * 60
+COOKIE = "__Host-sentinel_demo_session"
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{43}", re.ASCII)
+SESSION_TTL = 15 * 60
+SESSION_MAX_AGE = 60 * 60
 MAX_SESSIONS = 16
+MAX_ADMISSIONS = 12
 MAX_BODY = 64 * 1024
+BODY_TIMEOUT = 5
+MAX_JSON_DEPTH = 16
+MAX_JSON_DELIMITERS = 4096
 POST_WINDOW = 60
 MAX_SESSION_POSTS = 12
 MAX_GLOBAL_POSTS = 40
 MAX_SESSION_READS = 30
 MAX_GLOBAL_READS = 120
-SESSION_PATHS = {"/", "/assess", "/assessment/latest", "/events",
-                 "/policy/evaluate", "/policy/preview", "/policy/validate", "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview"}
-PRIVATE_PATHS = {"/evaluate", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
-POST_PATHS = {"/assess", "/policy/evaluate", "/policy/preview", "/policy/validate", "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview"}
+MAX_SESSION_HEAVY = 6
+MAX_GLOBAL_HEAVY = 16
+MAX_IN_FLIGHT = 12
+MAX_IN_FLIGHT_POSTS = 4
+MAX_AUDIT_EVENTS = 50
+MAX_AUDIT_BYTES = 1024 * 1024
+MAX_REPORT_BYTES = 3 * 1024 * 1024
+
+STATIC_PATHS = {"/static/dashboard.css", "/static/dashboard.js", "/static/versions.js"}
+GET_PATHS = {"/", "/assessment/latest", "/events", "/demo/evidence", "/policy/default"}
+POST_PATHS = {"/assess", "/policy/evaluate", "/policy/preview", "/policy/validate",
+              "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview"}
+HEAVY_PATHS = {"/assess", "/policy/impact", "/agents/matrix", "/policy/remediate",
+               "/policy/restore-preview"}
+
+
+def validate_public_origin(raw: str) -> str:
+    """Require the actual HTTPS browser origin, not a path or a wildcard."""
+    try:
+        url = urlsplit(raw)
+        host, port = url.hostname, url.port
+        authority = f"{host}:{port}" if port is not None else host
+        if (url.scheme != "https" or not authority or port in {0, 443}
+                or not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]+)?", authority)
+                or url.path not in {"", "/"} or url.query or url.fragment
+                or url.username is not None or url.password is not None
+                or raw != f"https://{authority}{url.path}"):
+            raise ValueError
+        return f"https://{authority}"
+    except (ValueError, TypeError):
+        raise RuntimeError("Set SENTINEL_PUBLIC_ORIGIN to the exact canonical HTTPS origin.") from None
+
+
+def within_json_budget(body: bytearray) -> bool:
+    """Bound nesting and structural complexity before the framework parses JSON."""
+    depth = delimiters = 0
+    quoted = escaped = False
+    for value in body:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif value == 92:  # backslash
+                escaped = True
+            elif value == 34:  # quote
+                quoted = False
+            continue
+        if value == 34:
+            quoted = True
+        elif value in (91, 123):  # [ {
+            depth += 1
+            delimiters += 1
+        elif value in (93, 125):  # ] }
+            depth -= 1
+        elif value in (44, 58):  # comma, colon
+            delimiters += 1
+        if depth < 0 or depth > MAX_JSON_DEPTH or delimiters > MAX_JSON_DELIMITERS:
+            return False
+    return True
 
 
 class MemoryAudit:
-    """Session-only audit log; a bounded number of events survive until expiry."""
+    """Retain only bounded immutable serialized evidence, newest first on read."""
     def __init__(self):
-        self._events = deque(maxlen=50)
+        self._events = deque()
+        self._bytes = 0
         self._lock = Lock()
 
     def write(self, request: ActionRequest, decision: Decision) -> None:
         event = Event(timestamp=datetime.now(timezone.utc).isoformat(), request=request, decision=decision)
+        payload = event.model_dump_json().encode("utf-8")
         with self._lock:
-            self._events.append(event.model_dump(mode="json"))
+            # Never retain an individual entry exceeding the total byte budget.
+            if len(payload) > MAX_AUDIT_BYTES:
+                return
+            while self._events and (len(self._events) >= MAX_AUDIT_EVENTS
+                                    or self._bytes + len(payload) > MAX_AUDIT_BYTES):
+                self._bytes -= len(self._events.popleft())
+            self._events.append(payload)
+            self._bytes += len(payload)
 
-    def recent(self, limit: int = 50) -> list[dict]:
+    def recent(self, limit: int = MAX_AUDIT_EVENTS) -> list[dict]:
         with self._lock:
-            return list(reversed(self._events))[:limit]
+            entries = list(reversed(self._events))[:max(0, limit)]
+        # A caller cannot mutate retained evidence by editing a returned dict.
+        return [json.loads(entry) for entry in entries]
 
 
 @dataclass
 class DemoSession:
+    created_at: float
     last_seen: float
     audit: MemoryAudit = field(default_factory=MemoryAudit)
-    report: Assessment | None = None
+    _report: bytes | None = field(default=None, repr=False)
     posts: deque = field(default_factory=deque)
     reads: deque = field(default_factory=deque)
+    heavy: deque = field(default_factory=deque)
+    in_flight: int = 0
+    writing: bool = False
+
+    @property
+    def report(self) -> Assessment | None:
+        payload = self._report
+        return Assessment.model_validate_json(payload) if payload else None
+
+    def save_report(self, report: Assessment) -> bool:
+        payload = report.model_dump_json().encode("utf-8")
+        if len(payload) > MAX_REPORT_BYTES:
+            return False
+        # Replacing the immutable byte string is atomic in the single process.
+        self._report = payload
+        return True
+
+
+class DemoRejection(Exception):
+    def __init__(self, status: int, detail: str, *, retry_after: int | None = None):
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+        self.retry_after = retry_after
+
+
+@dataclass
+class Lease:
+    session: DemoSession
+    cookie: str | None
+    post: bool
 
 
 class DemoSessionStore:
-    """Random server-issued IDs, expiration, bounded LRU and shared rate budgets."""
+    """Atomic admission/rate/concurrency checks; never evict an active visitor."""
     def __init__(self, *, clock: Callable[[], float] = monotonic):
         self.clock = clock
-        self.sessions: OrderedDict[str, DemoSession] = OrderedDict()
-        self.global_posts: deque = deque()
-        self.global_reads: deque = deque()
+        self.sessions: dict[str, DemoSession] = {}
+        self.admissions = deque()
+        self.global_posts = deque()
+        self.global_reads = deque()
+        self.global_heavy = deque()
+        self.in_flight = 0
+        self.in_flight_posts = 0
         self.lock = Lock()
 
-    def get(self, cookie: str | None) -> tuple[str, DemoSession, bool]:
+    def _expired(self, session, now):
+        return (now - session.last_seen >= SESSION_TTL
+                or now - session.created_at >= SESSION_MAX_AGE)
+
+    @staticmethod
+    def _prune_history(history, now):
+        while history and now - history[0] >= POST_WINDOW:
+            history.popleft()
+
+    def _prune_sessions(self, now):
+        for key, session in list(self.sessions.items()):
+            # Pending work remains counted until the ASGI handler exits.
+            if not session.in_flight and self._expired(session, now):
+                del self.sessions[key]
+
+    @staticmethod
+    def _limited():
+        return DemoRejection(429, "Demo request limit reached. Try again in a minute.", retry_after=60)
+
+    def acquire(self, cookie: str | None, *, navigation: bool = False,
+                post: bool = False, heavy: bool = False) -> Lease:
         now = self.clock()
         with self.lock:
-            for key in list(self.sessions):
-                if now - self.sessions[key].last_seen >= SESSION_TTL:
-                    del self.sessions[key]
-            if cookie and cookie in self.sessions:
-                session = self.sessions[cookie]
-                session.last_seen = now
-                self.sessions.move_to_end(cookie)
-                return cookie, session, False
-            if len(self.sessions) >= MAX_SESSIONS:
-                self.sessions.popitem(last=False)
-            key = token_urlsafe(32)
-            session = DemoSession(last_seen=now)
-            self.sessions[key] = session
-            return key, session, True
+            self._prune_sessions(now)
+            session = self.sessions.get(cookie) if cookie and SESSION_ID.fullmatch(cookie) else None
+            if session is not None and self._expired(session, now):
+                session = None
+            fresh = session is None
+            if fresh and not navigation:
+                raise DemoRejection(409, "Demo session ended. Open the dashboard to start a new session.")
+            if self.in_flight >= MAX_IN_FLIGHT or (post and self.in_flight_posts >= MAX_IN_FLIGHT_POSTS):
+                raise DemoRejection(429, "Demo is busy. Try again shortly.", retry_after=2)
+            if post and session is not None and session.writing:
+                raise DemoRejection(429, "An operation is already running in this browser session.", retry_after=2)
 
-    def _allow(self, global_history, session_history, global_limit, session_limit) -> bool:
-        now = self.clock()
+            if fresh:
+                self._prune_history(self.admissions, now)
+                if len(self.admissions) >= MAX_ADMISSIONS or len(self.sessions) >= MAX_SESSIONS:
+                    raise DemoRejection(429, "The demo is at visitor capacity. Please try again soon.", retry_after=60)
+                session = DemoSession(created_at=now, last_seen=now)
+
+            limits = ([(self.global_posts, MAX_GLOBAL_POSTS), (session.posts, MAX_SESSION_POSTS)]
+                      if post else [(self.global_reads, MAX_GLOBAL_READS), (session.reads, MAX_SESSION_READS)])
+            if heavy:
+                limits += [(self.global_heavy, MAX_GLOBAL_HEAVY), (session.heavy, MAX_SESSION_HEAVY)]
+            for history, limit in limits:
+                self._prune_history(history, now)
+                if len(history) >= limit:
+                    raise self._limited()
+
+            new_cookie = None
+            if fresh:
+                new_cookie = token_urlsafe(32)
+                while new_cookie in self.sessions:
+                    new_cookie = token_urlsafe(32)
+                self.sessions[new_cookie] = session
+                self.admissions.append(now)
+            for history, _ in limits:
+                history.append(now)
+            # Rejected attempts do not refresh the session's inactivity timer.
+            session.last_seen = now
+            session.in_flight += 1
+            self.in_flight += 1
+            if post:
+                session.writing = True
+                self.in_flight_posts += 1
+            return Lease(session, new_cookie, post)
+
+    def release(self, lease: Lease):
         with self.lock:
-            for history in (global_history, session_history):
-                while history and now - history[0] >= POST_WINDOW:
-                    history.popleft()
-            if len(global_history) >= global_limit or len(session_history) >= session_limit:
-                return False
-            global_history.append(now)
-            session_history.append(now)
-            return True
-
-    def allow_post(self, session: DemoSession) -> bool:
-        return self._allow(self.global_posts, session.posts, MAX_GLOBAL_POSTS, MAX_SESSION_POSTS)
-
-    def allow_read(self, session: DemoSession) -> bool:
-        return self._allow(self.global_reads, session.reads, MAX_GLOBAL_READS, MAX_SESSION_READS)
+            lease.session.in_flight -= 1
+            self.in_flight -= 1
+            if lease.post:
+                lease.session.writing = False
+                self.in_flight_posts -= 1
+            self._prune_sessions(self.clock())
 
 
 class PublicDemoGuard:
-    """ASGI guard: inhibit private routes, cap body streaming and limit POSTs."""
+    """Exact public route/method allowlist and bounded request lifetime."""
     def __init__(self, app, *, enabled, store, origin):
         self.app = app
         self.enabled = enabled
@@ -109,7 +260,13 @@ class PublicDemoGuard:
         self.origin = origin
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not self.enabled():
+        if not self.enabled():
+            await self.app(scope, receive, send)
+            return
+        if scope["type"] == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
@@ -131,11 +288,12 @@ class PublicDemoGuard:
                      b"base-uri 'none'; frame-ancestors 'none'; form-action 'self'"),
                     (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
                 ])
-                if not path.startswith("/static/"):
+                if path not in STATIC_PATHS:
+                    headers[:] = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
                     headers.append((b"cache-control", b"no-store"))
                 if new_cookie:
                     headers.append((b"set-cookie", (
-                        f"{COOKIE}={new_cookie}; Path=/; Max-Age={SESSION_TTL}; "
+                        f"{COOKIE}={new_cookie}; Path=/; Max-Age={SESSION_MAX_AGE}; "
                         "HttpOnly; Secure; SameSite=Strict"
                     ).encode("ascii")))
             await send(message)
@@ -143,70 +301,119 @@ class PublicDemoGuard:
         async def reject(status, detail, headers=None):
             await JSONResponse({"detail": detail}, status_code=status, headers=headers)(scope, receive, safe_send)
 
-        if path in PRIVATE_PATHS or (method == "POST" and path not in POST_PATHS):
-            await reject(404, "Not available in the public demo.")
-            return
-
-        session = None
-        if path in SESSION_PATHS:
-            key, session, fresh = self.store().get(request.cookies.get(COOKIE))
-            scope.setdefault("state", {})["demo_session"] = session
-            if fresh:
-                new_cookie = key
-
-        if method != "POST":
-            if path in {"/events", "/assessment/latest"} and session and not self.store().allow_read(session):
-                await reject(429, "Demo request limit reached. Try again in a minute.", {"Retry-After": "60"})
-                return
+        # Infrastructure liveness is intentionally stateless. No session,
+        # connector call, or dynamic evidence read occurs on this endpoint.
+        if method == "GET" and path == "/health":
             await self.app(scope, receive, safe_send)
             return
 
-        if session is None or not self.store().allow_post(session):
-            await reject(429, "Demo request limit reached. Try again in a minute.", {"Retry-After": "60"})
+        is_static = method in {"GET", "HEAD"} and path in STATIC_PATHS
+        post = method == "POST" and path in POST_PATHS
+        read = method == "GET" and path in GET_PATHS
+        if not (is_static or post or read):
+            await reject(404, "Not available in the public demo.")
             return
+
         expected_origin = self.origin()
-        received_origin = request.headers.get("origin")
-        if expected_origin and received_origin and received_origin != expected_origin:
-            await reject(403, "Cross-origin demo requests are not permitted.")
+        # Fly terminates TLS at ingress; match the configured browser-visible
+        # Host and never infer trust from caller-controlled forwarded headers.
+        expected_host = urlsplit(expected_origin).netloc
+        if not expected_host or request.headers.getlist("host") != [expected_host]:
+            await reject(403, "Public demo origin does not match this host.")
             return
-        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
-            await reject(415, "Send application/json.")
+        if is_static:
+            await self.app(scope, receive, safe_send)
             return
-        length = request.headers.get("content-length")
-        if length:
-            try:
-                if int(length) < 0 or int(length) > MAX_BODY:
-                    await reject(413, "Demo request exceeds the size limit.")
-                    return
-            except ValueError:
-                await reject(400, "Invalid content length.")
+
+        if read and path != "/":
+            origins = request.headers.getlist("origin")
+            fetch_site = request.headers.get("sec-fetch-site")
+            if (origins and origins != [expected_origin]) or fetch_site in {"cross-site", "same-site"}:
+                await reject(403, "Cross-origin demo data requests are not permitted.")
                 return
 
-        # Do not let the framework buffer an unbounded/chunked request.
-        body = bytearray()
+        if post:
+            if request.headers.getlist("origin") != [expected_origin]:
+                await reject(403, "Same-origin demo requests are required.")
+                return
+            if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+                await reject(415, "Send application/json.")
+                return
+
+        store = self.store()
         try:
-            async with asyncio.timeout(5):
-                while True:
-                    message = await receive()
-                    if message["type"] == "http.disconnect":
-                        return
-                    chunk = message.get("body", b"")
-                    if len(body) + len(chunk) > MAX_BODY:
+            lease = store.acquire(request.cookies.get(COOKIE), navigation=read and path == "/",
+                                  post=post, heavy=post and path in HEAVY_PATHS)
+        except DemoRejection as error:
+            headers = {"Retry-After": str(error.retry_after)} if error.retry_after else {}
+            if error.status == 409:
+                headers["X-Sentinel-Demo-Session"] = "required"
+            if path == "/" and read and error.status == 429:
+                # Human-readable response for a judge navigating to a busy demo.
+                await HTMLResponse(
+                    '<!doctype html><html lang="en"><meta charset="utf-8">'
+                    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                    '<title>Sentinel · Demo busy</title><link rel="stylesheet" href="/static/dashboard.css">'
+                    '<main class="content"><h1>Sentinel demo is busy</h1>'
+                    '<p>The sandbox is protecting active visitor sessions. Please try again shortly.</p>'
+                    '<a class="primary" href="/">Retry dashboard</a></main></html>',
+                    status_code=429, headers=headers)(scope, receive, safe_send)
+            else:
+                await reject(error.status, error.detail, headers)
+            return
+
+        new_cookie = lease.cookie
+        scope.setdefault("state", {})["demo_session"] = lease.session
+        try:
+            if not post:
+                await self.app(scope, receive, safe_send)
+                return
+            length = request.headers.get("content-length")
+            if length is not None:
+                try:
+                    if int(length) < 0 or int(length) > MAX_BODY:
                         await reject(413, "Demo request exceeds the size limit.")
                         return
-                    body.extend(chunk)
-                    if not message.get("more_body", False):
-                        break
-        except TimeoutError:
-            await reject(408, "Demo request body timed out.")
-            return
-        replayed = False
+                except ValueError:
+                    await reject(400, "Invalid content length.")
+                    return
 
-        async def replay():
-            nonlocal replayed
-            if not replayed:
-                replayed = True
-                return {"type": "http.request", "body": bytes(body), "more_body": False}
-            return await receive()
+            # Admission holds a bounded work slot throughout streaming, schema
+            # validation, handler execution and response delivery.
+            body = bytearray()
+            try:
+                async with asyncio.timeout(BODY_TIMEOUT):
+                    while True:
+                        message = await receive()
+                        if message["type"] == "http.disconnect":
+                            return
+                        chunk = message.get("body", b"")
+                        if len(body) + len(chunk) > MAX_BODY:
+                            await reject(413, "Demo request exceeds the size limit.")
+                            return
+                        body.extend(chunk)
+                        if not message.get("more_body", False):
+                            break
+            except TimeoutError:
+                await reject(408, "Demo request body timed out.")
+                return
+            if not within_json_budget(body):
+                await reject(413, "Demo JSON exceeds the structural complexity limit.")
+                return
+            try:
+                json.loads(body.decode("utf-8"))
+            except (ValueError, UnicodeError, RecursionError):
+                await reject(400, "Invalid JSON request.")
+                return
+            replayed = False
 
-        await self.app(scope, replay, safe_send)
+            async def replay():
+                nonlocal replayed
+                if not replayed:
+                    replayed = True
+                    return {"type": "http.request", "body": bytes(body), "more_body": False}
+                return await receive()
+
+            await self.app(scope, replay, safe_send)
+        finally:
+            store.release(lease)
