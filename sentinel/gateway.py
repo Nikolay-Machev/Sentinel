@@ -1,7 +1,7 @@
 """Security gateway: policy BEFORE execution, audit every decision."""
 import uuid
 
-from .audit import AuditLog
+from .audit import AuditSink
 from .connectors import GitHubConnectorError
 from .models import ActionRequest, Decision, Verdict
 from .policy import PolicyEngine
@@ -10,9 +10,10 @@ from .tools import execute
 
 
 class Gateway:
-    def __init__(self, policy: PolicyEngine | ProfilePolicy, audit: AuditLog):
+    def __init__(self, policy: PolicyEngine | ProfilePolicy, audit: AuditSink, *, live_enabled: bool = True):
         self.policy = policy
         self.audit = audit
+        self.live_enabled = live_enabled
 
     def _decision(self, request: ActionRequest) -> Decision:
         evaluated = self.policy.evaluate(request)
@@ -34,6 +35,10 @@ class Gateway:
         return decision
 
     def handle(self, request: ActionRequest) -> Decision:
+        # Public visitors can execute at most the two synthetic adapters.
+        # Any other operation is a preview, irrespective of the policy verdict.
+        if not self.live_enabled and request.action not in {"read_document", "list_issues"}:
+            return self.preview(request)
         decision = self._decision(request)
         if decision.verdict == Verdict.ALLOW:
             try:

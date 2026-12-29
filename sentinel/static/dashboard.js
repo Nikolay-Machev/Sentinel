@@ -1,7 +1,7 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false};
+const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, demoEvidence: null};
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
@@ -235,6 +235,7 @@ async function validateDraft(p) {
       const first=result.detail?.[0];
       throw new Error(first?.loc?.slice(1).join(" → ")+": "+(first?.msg||"Invalid settings."));
     }
+    if(r.status===429)throw new Error("Demo rate limit reached. Please wait a minute.");
     throw new Error("Validation failed (HTTP "+r.status+").");
   }
   return r.json();
@@ -268,7 +269,7 @@ function el(tag, text, cls) {
   if (cls) element.className = cls;
   return element;
 }
-function pill(value, label) {return el("span",label || labels[value] || value,"pill " + (tones[value] || "neutral"));}
+function pill(value, label) {return el("span",label || labels[value] || value,"pill " + (tones[value] || (["good","warn","bad","info","neutral"].includes(value)?value:"neutral")));}
 function setPill(id, type, label) {
   const x = $(id);
   x.className = "pill " + (tones[type] || type || "neutral");
@@ -315,6 +316,7 @@ function lockButtons() {
 }
 async function request(path, options={}) {
   const r = await fetch(path, {cache:"no-store", ...options});
+  if (r.status===429) throw new Error("Demo rate limit reached. Please wait a minute.");
   if (!r.ok) throw new Error("Request failed (HTTP "+r.status+").");
   return r.json();
 }
@@ -337,6 +339,38 @@ function emptyRows(body, columns, message) {
   tr.append(td);
   body.replaceChildren(tr);
 }
+function renderDemo() {
+  const isPublic=state.publicDemo;
+  $("demo-banner").hidden=!isPublic;
+  $("demo-evidence-panel").hidden=!isPublic;
+  $("public-verification-note").hidden=!isPublic;
+  $("github-scenario-title").textContent=isPublic?"GitHub read preview":"Live GitHub read";
+  $("github-scenario-detail").textContent=isPublic?"Test the GitHub read policy without making an external API call. Real connector evidence is on Overview.":"Read public Sentinel metadata via the existing Sprites connector.";
+  if(!isPublic)return;
+  const e=state.demoEvidence;
+  const body=$("demo-evidence-body");body.replaceChildren();
+  if(!e) {
+    $("demo-evidence-meta").textContent="No verified public snapshot is available.";
+    setPill("demo-evidence-badge","warn","Not verified");
+    body.append(el("p","The sandbox still evaluates policies without external calls.","empty"));
+    $("connector-state").textContent="Snapshot unavailable";
+    return;
+  }
+  $("demo-evidence-meta").textContent=e.repository+" · verified "+date(e.verified_at);
+  setPill("demo-evidence-badge","good","Verified snapshot");
+  const grid=el("div",undefined,"snapshot-grid");
+  for(const [name,tone,label] of [
+    ["Repository",e.archived?"warn":"good",e.archived?"Archived":"Active"],
+    ["Default branch",e.default_branch_is_main?"good":"warn",e.default_branch_is_main?"main":"Not main"],
+    ["Main protection",e.main_protected===true?"good":e.main_protected===false?"warn":"neutral",e.main_protected===true?"Protected":e.main_protected===false?"Needs review":"Not checked"]
+  ]) {
+    const item=el("div",undefined,"snapshot-item");item.append(el("span",name),pill(tone,label));grid.append(item);
+  }
+  // Static public link, not a user-selected destination or connector URL.
+  const link=el("a","View public repository →","text-link");link.href="https://github.com/Nikolay-Machev/Sentinel";link.target="_blank";link.rel="noopener noreferrer";
+  body.append(grid,el("p","Captured by a verified read-only Sprites Custom API connector assessment. This is historical evidence, not a visitor-triggered live read.","footnote"),link);
+  $("connector-state").textContent="Verified snapshot";
+}
 function renderReport() {
   const r = state.report;
   $("download-report").disabled = !r;
@@ -353,6 +387,7 @@ function renderReport() {
     $("report-meta").textContent = msg;
     setPill("coverage","neutral",state.reportLoaded?"Not assessed":"Unavailable");
     $("connector-state").textContent = "Not checked yet";
+    if(state.publicDemo)renderDemo();
     $("findings").replaceChildren(el("div","Run an assessment to collect evidence.","empty"));
     $("report-summary").replaceChildren(el("p","Run an assessment to inspect repository posture and test policy expectations.","empty"));
     emptyRows($("check-rows"),5,"No checks to display.");
@@ -364,6 +399,7 @@ function renderReport() {
   setPill("coverage",r.coverage === "complete"?"good":"warn",r.coverage === "complete"?"Complete coverage":"Partial coverage");
   const repo = r.checks.find(c=>c.id==="repository");
   $("connector-state").textContent = repo?.decision?.executed && repo.decision.result?.source === "sprites-custom-api" ? "Verified read-only access" : "Not verified in latest run";
+  if(state.publicDemo)renderDemo();
   const findings = r.checks.filter(c=>c.status!=="pass");
   const list = $("findings");
   list.replaceChildren();
@@ -387,7 +423,7 @@ function renderReport() {
     const name = el("td");
     name.append(el("strong",c.name,"action-name"));
     const source = el("td");
-    source.append(pill(c.kind==="live"?"enforced":"simulation",c.kind==="live"?"Live read":"Simulation"));
+    source.append(pill(c.kind==="live"?"enforced":"simulation",c.kind==="live"?(c.status==="skipped"?"Skipped live check":"Live read"):"Simulation"));
     const outcome = el("td");
     outcome.append(pill(c.status));
     const detail = el("td",c.detail,"detail-cell");
@@ -420,7 +456,7 @@ function renderAudit() {
     const s = [e.request.action,e.request.agent_id,e.request.resource,e.decision.rule_id,e.decision.reason].join(" ").toLowerCase();
     return (!term || s.includes(term)) && (verdict==="all" || verdict===e.decision.verdict) && (source==="all" || source===mode(e));
   });
-  $("audit-meta").textContent = state.eventsLoaded ? "Showing "+events.length+" of "+state.events.length+" recent events · newest first · limit 50" : "Audit history unavailable";
+  $("audit-meta").textContent = state.eventsLoaded ? "Showing "+events.length+" of "+state.events.length+" recent events · newest first · limit 50"+(state.publicDemo?" · temporary session":"") : "Audit history unavailable";
   renderRows($("audit-events"), events, state.eventsLoaded ? "No matching events." : "Audit history unavailable.");
 }
 function renderEvents() {
@@ -467,10 +503,13 @@ async function refresh() {
   state.refreshing = true;
   lockButtons();
   notice("");
-  const result = await Promise.allSettled([request("/health"),request("/assessment/latest"),request("/events")]);
+  const result = await Promise.allSettled([request("/health"),request("/assessment/latest"),request("/events"),request("/demo/evidence")]);
   const ok = result[0].status==="fulfilled" && result[0].value.status==="ok";
   const h = $("health"); h.className = "health "+(ok?"up":"down");
   h.replaceChildren(el("span",undefined,"status-dot"),document.createTextNode(ok?"Service online":"Service unavailable"));
+  if(ok) state.publicDemo=result[0].value.mode==="public-demo";
+  if(result[3].status==="fulfilled")state.demoEvidence=result[3].value;
+  renderDemo();
   if (result[1].status==="fulfilled") {state.report=result[1].value; state.reportLoaded=true;}
   if (result[2].status==="fulfilled") {state.events=result[2].value; state.eventsLoaded=true;}
   renderReport(); renderEvents();
@@ -482,14 +521,14 @@ async function runAssessment() {
   if (state.busy || state.refreshing) return;
   state.busy=true; lockButtons();
   $("assess-button").textContent="Running assessment…";
-  notice("Running selected live checks and simulated policy verification…");
+  notice(state.publicDemo?"Running your policy verification suite in the public sandbox…":"Running selected live checks and simulated policy verification…");
   try {
     state.report=await request("/assess",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.profile)});
     state.reportLoaded=true; renderReport();
     let auditOk=true;
     try {await loadEvents();} catch {auditOk=false;}
     markUpdated();
-    notice("Assessment finished: "+state.report.coverage+" coverage. "+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
+    notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" coverage. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
   } catch (e) {notice("Assessment could not complete. "+e.message,"error");}
   finally {
     state.busy=false; $("assess-button").textContent="▶ Run assessment"; lockButtons();
@@ -514,7 +553,7 @@ function renderDecision(decision, test=null) {
   setPill("lab-verdict",decision.verdict,labels[decision.verdict] || decision.verdict);
   const info=el("div",undefined,"finding");
   const top=el("div",undefined,"finding-top");
-  top.append(el("strong",decision.rule_id),pill(decision.executed?"allow":"neutral",decision.executed?"Executed":"Not executed"));
+  top.append(el("strong",decision.rule_id),pill(decision.executed?"allow":decision.mode==="simulation"?"simulation":"neutral",decision.executed?"Executed":decision.mode==="simulation"?"Simulation · not executed":"Not executed"));
   info.append(top,el("p",decision.reason));
   if (test) info.append(el("p","Expected: "+test.expected+" · "+(test.matched?"Matched expectation":"Did not match expectation")+" · simulation only", "recommendation"));
   const proof=el("pre",JSON.stringify(test || decision,null,2));

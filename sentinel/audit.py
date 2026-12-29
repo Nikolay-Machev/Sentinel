@@ -5,8 +5,14 @@ In production, use an external tamper-resistant audit store.
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Protocol
 
 from .models import ActionRequest, Decision, Event
+
+
+class AuditSink(Protocol):
+    def write(self, request: ActionRequest, decision: Decision) -> None: ...
+    def recent(self, limit: int = 50) -> list[dict]: ...
 
 
 class AuditLog:

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sentinel · Security control plane</title>
-  <link rel="stylesheet" href="/static/dashboard.css">
-  <script src="/static/dashboard.js" defer></script>
+  <link rel="stylesheet" href="/static/dashboard.css?v=0.7">
+  <script src="/static/dashboard.js?v=0.7" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -28,7 +28,7 @@
         <div class="integration-icon" aria-hidden="true">GH</div>
         <div><strong>GitHub connector</strong><span id="connector-state">Not checked yet</span></div>
       </div>
-      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.6</span></div>
+      <div class="sidebar-meta"><span>Hackmas prototype</span><span>v0.7</span></div>
     </div>
   </aside>
   <main id="main" class="main" tabindex="-1">
@@ -42,9 +42,17 @@
         <button type="button" class="primary" id="assess-button"><span aria-hidden="true">▶</span> Run assessment</button>
       </div>
       <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+      <div id="demo-banner" class="demo-banner" hidden>
+        <div><strong>Public Hackmas sandbox</strong><p>Experiment with real policy enforcement and synthetic tests. Remote reads are disabled for visitors; audit history is temporary and isolated to this browser session.</p></div>
+        <a class="text-link" href="#policy">Try a policy test →</a>
+      </div>
 
       <section id="view-overview" class="view" aria-labelledby="page-title">
         <div class="profile-strip"><span id="active-profile-summary">Default configuration</span><a class="text-link" href="#settings">Configure verification &amp; decisions →</a></div>
+        <article class="panel" id="demo-evidence-panel" hidden>
+          <div class="panel-header"><div><h2>Verified connector evidence</h2><p id="demo-evidence-meta">Loading public snapshot…</p></div><span id="demo-evidence-badge" class="pill neutral">Snapshot</span></div>
+          <div id="demo-evidence-body" class="config-body"></div>
+        </article>
         <div class="section-head"><div><h2>Latest assessment</h2><p id="latest-meta">No saved assessment yet</p></div><span id="coverage" class="pill neutral">Not assessed</span></div>
         <div class="metrics" aria-label="Assessment results">
           <article class="metric"><div class="metric-label">Passed <span class="metric-icon good" aria-hidden="true">✓</span></div><strong class="metric-value" id="count-pass">—</strong><p>Checks meeting expectations</p></article>
@@ -106,6 +114,7 @@
                 <label class="setting-field">If main is not protected<select id="unprotected-branch"><option value="review">Flag for review</option><option value="fail">Fail the check</option></select></label>
                 <label class="setting-field">If repository is archived<select id="archived-repository"><option value="review">Flag for review</option><option value="fail">Fail the check</option></select></label>
               </div>
+              <p id="public-verification-note" class="footnote" hidden>Public mode: these settings are saved in your profile, but remote verification always remains disabled. The connector snapshot is displayed on Overview.</p>
               <p class="footnote">Policy safety checks always run as simulations. No live writes are supported.</p>
             </div>
           </article>
@@ -142,7 +151,7 @@
         <div class="section-head"><div><h2>Test gateway decisions</h2><p>Evaluate fixed scenarios using your applied configuration or create a simulation.</p></div></div>
         <div class="scenario-grid">
           <article class="panel scenario"><span class="pill good" id="expected-safe">Expected allow</span><h3>Authorized document read</h3><p>Read synthetic research notes within the agent's allowed scope.</p><button type="button" class="secondary scenario-button" data-case="safe">Evaluate action →</button></article>
-          <article class="panel scenario"><span class="pill good" id="expected-github">Expected allow</span><h3>Live GitHub read</h3><p>Read public Sentinel metadata via the existing Sprites connector.</p><button type="button" class="secondary scenario-button" data-case="github">Evaluate action →</button></article>
+          <article class="panel scenario"><span class="pill good" id="expected-github">Expected allow</span><h3 id="github-scenario-title">Live GitHub read</h3><p id="github-scenario-detail">Read public Sentinel metadata via the existing Sprites connector.</p><button type="button" class="secondary scenario-button" data-case="github">Evaluate action →</button></article>
           <article class="panel scenario"><span class="pill good" id="expected-issues">Expected allow</span><h3>Synthetic issue listing</h3><p>Read the synthetic issue list without any external requests.</p><button type="button" class="secondary scenario-button" data-case="issues">Evaluate action →</button></article>
           <article class="panel scenario"><span class="pill bad">Expected block</span><h3>Data export proposal</h3><p>Request a prohibited export to a reserved, non-routable example destination.</p><button type="button" class="secondary scenario-button" data-case="exfil">Evaluate action →</button></article>
           <article class="panel scenario"><span class="pill bad">Expected block</span><h3>Privilege escalation proposal</h3><p>Request permission changes outside the agent's delegated authority.</p><button type="button" class="secondary scenario-button" data-case="admin">Evaluate action →</button></article>
@@ -157,7 +166,7 @@
               <label class="setting-field">Destination (optional)<input id="probe-destination" placeholder="No destination" maxlength="500"></label>
               <label class="setting-field">Expected verdict<select id="probe-expected"><option value="block">Block</option><option value="allow">Allow</option><option value="review">Review</option></select></label>
             </div>
-            <p class="footnote">Use fictional inputs only. Your proposal is recorded in the private audit log; do not enter credentials or sensitive information.</p>
+            <p class="footnote">Use fictional inputs only. Your proposal is recorded in the current audit log; do not enter credentials or sensitive information.</p>
             <button type="submit" class="secondary" id="probe-run">Run simulated probe →</button>
           </form>
         </article>
