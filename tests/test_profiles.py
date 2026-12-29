@@ -111,7 +111,8 @@ def test_disable_live_checks_and_check_all_profile_decisions(tmp_path, monkeypat
     assert all(d["mode"] == "simulation" and not d["executed"] for d in decisions)
     assert all(d["profile_id"] == report["profile_id"] for d in decisions)
     assert client.get("/assessment/latest").json() == report
-    assert len(g.audit.recent()) == 13
+    assert len(g.audit.recent()) == 13 + len(report["adaptive"]["probes"])
+    assert report["adaptive"]["failed"] == 0
 
 
 def test_strict_branch_verification_and_independent_agent_permissions(tmp_path, monkeypatch):

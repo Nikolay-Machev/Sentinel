@@ -81,6 +81,10 @@ def test_public_sessions_isolate_private_and_other_visitors(tmp_path, monkeypatc
         assert current["live_actions"] == 0 and current["coverage"] == "partial"
         assert current["counts"] == {"pass": 14, "review": 0, "fail": 0, "unavailable": 0, "skipped": 2}
         assert all(not c["decision"]["executed"] for c in current["checks"] if c["decision"])
+        assert current["adaptive"]["failed"] == 0
+        assert current["adaptive"]["grant_count"] == 6
+        assert all(p["decision"]["mode"] == "simulation" and not p["decision"]["executed"]
+                   for p in current["adaptive"]["probes"])
         for scenario, verdict in (("github", "allow"), ("exfil", "block"), ("admin", "block")):
             d = a.post("/policy/evaluate", json={"scenario": scenario, "profile": profile}).json()
             assert d["verdict"] == verdict and not d["executed"]

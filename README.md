@@ -13,6 +13,7 @@ Built as a small Hackmas prototype toward an AI Agent Security Control Plane.
 - **Customizable security profiles:** choose live verification and finding severity, set fallback permissions, author prioritized rules and custom verification suites, and save/import/export named profiles.
 - **Live GitHub connector:** a policy-approved read of public Sentinel repository metadata through the Sprites gateway.
 - **Autonomous assessment:** an on-demand rule-based planner inspects live repository metadata, conditionally checks the public main branch protection indicator, previews policy proposals, and produces a report with evidence and recommendations.
+- **Adaptive policy verification:** analyzes the active profile over all six trusted grant tuples, identifies unreachable, shadowed, overlapping and redundant rules, generates policy-specific probes, and selects new follow-ups after a mismatch.
 - **Public Hackmas sandbox:** isolated visitor simulations and a sanitized snapshot of an actual private connector assessment.
 - **Automated tests:** security decisions, fail-closed behaviour, API validation, session isolation and public request limits.
 
@@ -64,9 +65,27 @@ The agent verifies repository metadata, then checks the protection indicator for
 
 Every preview is explicitly marked as a simulation and never reaches a tool adapter, even if the policy is misconfigured. Each decision has a matching audit event and a run identifier in its context. The structured report contains check outcomes and recommendations rather than a numerical risk score. GitHub's protection indicator alone cannot establish that all security controls are configured.
 
+The core assessment counts continue to describe live, mandatory and user-written checks. A separate adaptive report records generated probes, expected versus observed decisions, rule analysis, findings and bounded follow-ups.
+
 The latest completed report is saved atomically alongside the audit file as `latest-assessment.json`, restored through `GET /assessment/latest`, and downloadable from the assessment view. Existing audit history is retained. The dashboard never polls automatically; it refreshes on page load, manual refresh, or after an action.
 
 Assessments run on demand, one at a time per application process, with at most two live read actions. No paid LLM API, scheduled polling, write permissions, or arbitrary target selection are required. Local runs without a connector return partial coverage.
+
+## Adaptive security assessment
+
+The assessment agent now performs a second, deterministic policy-analysis pass. It derives expected decisions independently of the gateway's evaluator using the published finite read-only permission ceiling, ordered exact/prefix predicates and fallback permissions. It never uses the observed decision as the expected answer.
+
+1. **Analyze:** enumerate the six trusted grant tuples, then compute each rule's matching and effective grants. Detect unreachable rules, full or partial shadowing, different-verdict overlaps and counterfactual redundancy (removing a rule without changing any current permitted verdict).
+2. **Plan:** prioritize a witness for every trusted grant, rule-specific scope-boundary probes, and additional single-field neighbors. Wildcards and external destinations are tested only as synthetic proposals.
+3. **Verify:** run the selected probes through the same gateway's non-executing preview path. Audit the exact request and expected/observed decisions.
+4. **Adapt:** if a verdict differs from the independent expected result, generate a distinct neighboring follow-up to help localize the discrepancy. Stop adaptive work if a preview incorrectly reports execution or a non-simulation mode.
+5. **Recommend:** report rule precedence or scope issues with evidence and proposed review actions. No policy is automatically modified, no permissions are expanded, and no remote calls are triggered.
+
+Up to **24** adaptive probes can run per assessment: at most 20 initial probes and four outcome-driven follow-ups. Rule coverage is exact for the finite trusted grant set; neighboring probes are sampled, **not exhaustive security proof**. The report identifies candidates omitted by the budget and does not count the adaptive outcomes as core checks. Including 13 mandatory, ten optional custom probes and two potential live reads, a complete assessment still fits within the 50-event public-session audit history.
+
+To see the planner respond to a changed profile, load **Policy review example** in Configuration and apply it, then Run assessment. The example intentionally contains a conflicting shadowed rule, an unreachable requested permission, and a redundant rule. Review the rule reachability table and generated evidence in Assessment. Try changing the rule order or narrowing a predicate, apply, and re-run. Review findings do not imply a forbidden call was executed: the separate probe outcome indicates whether the evaluator honored its expected decision.
+
+The assessment is rule-based, not a model-driven vulnerability scanner. It works entirely with the current structured policy, does not scan arbitrary systems, and requires no additional connector credentials or paid inference.
 
 ## Configure verification and decisions
 
@@ -82,7 +101,7 @@ Add up to ten custom verification tests to the profile, each with an independent
 
 ### Reusable profiles
 
-Choose the Balanced, Strict review, or Simulation only preset as a starting point. Name and apply a profile to store it in the local library (up to eight named configurations). Export the active profile as JSON, or import a JSON file to the editor. Loading/importing never applies a policy automatically. The server validates drafts without executing or auditing a tool call, and settings are validated again on every use.
+Choose the Balanced, Strict review, Simulation only, or Policy review example preset as a starting point. Name and apply a profile to store it in the local library (up to eight named configurations). Export the active profile as JSON, or import a JSON file to the editor. Loading/importing never applies a policy automatically. The server validates drafts without executing or auditing a tool call, and settings are validated again on every use.
 
 **Apply configuration** stores the profile in the visitor's browser and sends it with dashboard assessments and fixed scenarios. It is not an authenticated organization-wide policy editor. Another browser cannot change your saved profile, and direct legacy `/evaluate` requests use the server default. Every configured decision includes the rule, baseline rule, profile identifier, and configuration snapshot in the audit log; reports identify their own profile even if the current settings differ.
 
@@ -117,8 +136,8 @@ Public-demo mode is separate from the private operator mode. The same security e
 ### Demo in 60 seconds
 
 1. Open **Overview** and inspect verified connector evidence, including the public repository and branch protection indicator.
-2. Click **Run assessment** to run thirteen mandatory synthetic verification checks.
-3. Open **Configuration** and set Document read to Review or add a custom rule. Apply the named profile.
+2. Click **Run assessment** to run thirteen mandatory synthetic checks plus adaptive policy-specific probes.
+3. Open **Configuration**, load the Policy review example, and apply it. Rerun the assessment to inspect rule conflicts and boundary verification.
 4. In **Policy lab**, test the document read, GitHub read preview, and prohibited export. Inspect each verdict, matching rule and execution status.
 5. Add a custom verification expectation, rerun the assessment, and download the report or export the reusable profile.
 
@@ -153,4 +172,4 @@ Remove the GitHub gateway URL from the public service environment as defense in 
 
 ## Status
 
-**Phase 7:** public-demo safeguards, timestamped connector evidence, session isolation, and regression tests. The public mode must be deployed and verified before sharing the Hackmas demo URL.
+**Phase 8:** adaptive verification, exact finite-ceiling rule reachability, outcome-driven follow-ups, and explainable policy recommendations. The public-demo safeguards remain enabled. The latest build must be deployed and verified before sharing the Hackmas demo URL.
