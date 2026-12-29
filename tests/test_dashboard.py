@@ -28,11 +28,11 @@ def test_latest_report_is_saved_and_restored(tmp_path, monkeypatch):
         assert client.get("/assessment/latest").json() == report
         store = ReportStore(tmp_path / "latest-assessment.json")
         assert store.load().model_dump(mode="json") == report
-        assert len(g.audit.recent()) == 15
+        assert len(g.audit.recent()) == 15 + len(report["adaptive"]["probes"])
         second = client.post("/assess").json()
         assert second["run_id"] != report["run_id"]
         assert client.get("/assessment/latest").json() == second
-        assert len(g.audit.recent()) == 30
+        assert len(g.audit.recent()) == min(50, 30 + len(report["adaptive"]["probes"]) + len(second["adaptive"]["probes"]))
         assert not list(tmp_path.glob(".assessment-*"))
 
 

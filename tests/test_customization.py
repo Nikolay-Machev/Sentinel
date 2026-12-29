@@ -89,7 +89,8 @@ def test_custom_verification_expectations_are_independent_and_nonexecuting(tmp_p
     assert checks["custom-1"]["status"]=="pass"
     assert checks["custom-2"]["status"]=="fail"
     assert checks["custom-3"]["status"]=="pass"
-    assert len(gateway.audit.recent())==16
+    assert len(gateway.audit.recent())==16+len(report["adaptive"]["probes"])
+    assert report["adaptive"]["failed"]==0
     assert all(not e["decision"]["executed"] for e in gateway.audit.recent())
     assert all(e["decision"]["profile_id"]==report["profile_id"] for e in gateway.audit.recent())
 

@@ -27,7 +27,7 @@ PUBLIC_DEMO = _demo_mode == "1"
 PUBLIC_ORIGIN = os.getenv("SENTINEL_PUBLIC_ORIGIN", "").rstrip("/")
 DEMO_EVIDENCE_PATH = Path(os.getenv("SENTINEL_DEMO_EVIDENCE_PATH", "data/public-evidence.json"))
 demo_store = DemoSessionStore()
-app = FastAPI(title="Sentinel", version="0.7.0")
+app = FastAPI(title="Sentinel", version="0.8.0")
 app.add_middleware(PublicDemoGuard, enabled=lambda: PUBLIC_DEMO,
                    store=lambda: demo_store, origin=lambda: PUBLIC_ORIGIN)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

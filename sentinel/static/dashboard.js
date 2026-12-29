@@ -29,7 +29,13 @@ const presets = {
   strict: {...defaults,name:"Strict review",document_read:"review",issue_read:"review",github_read:"review",
     unprotected_branch:"fail",archived_repository:"fail"},
   simulation: {...defaults,name:"Simulation only",document_read:"block",issue_read:"block",github_read:"block",
-    assessor_repository:"block",assessor_branch:"block",inspect_repository:false,inspect_branch:false}
+    assessor_repository:"block",assessor_branch:"block",inspect_repository:false,inspect_branch:false},
+  policyReview:{...defaults,name:"Policy review example",issue_read:"block",rules:[
+    {name:"Review document reads",agent:"research-bot",action:"read_document",resource:"docs/*",verdict:"review"},
+    {name:"Allow research notes",agent:"research-bot",action:"read_document",resource:"docs/research-notes",verdict:"allow"},
+    {name:"Unreachable repository request",agent:"research-bot",action:"read_repository",resource:"repo/synthetic-private",verdict:"allow"},
+    {name:"Block issue access",agent:"research-bot",action:"list_issues",resource:"repo/demo",verdict:"block"}
+  ]}
 };
 const profileKey = "sentinel.profile.v1";
 const savedKey = "sentinel.saved-profiles.v2";
@@ -371,8 +377,91 @@ function renderDemo() {
   body.append(grid,el("p","Captured by a verified read-only Sprites Custom API connector assessment. This is historical evidence, not a visitor-triggered live read.","footnote"),link);
   $("connector-state").textContent="Verified snapshot";
 }
+const adaptiveStates={effective:["good","Effective"],partial:["warn","Partially shadowed"],
+  shadowed:["warn","Shadowed"],unreachable:["warn","Unreachable"],redundant:["info","Redundant"]};
+function adaptiveStats(container, a) {
+  container.replaceChildren();
+  const grid=el("div",undefined,"adaptive-metrics");
+  const reviewCount=a.findings.filter(f=>f.severity==="review").length;
+  for (const [label,value,tone] of [
+    ["Generated probes",a.probes.length,""],["Passed",a.passed,"good"],
+    ["Failed",a.failed,a.failed?"bad":""],["Rule reviews",reviewCount,reviewCount?"warn":""]
+  ]) {
+    const item=el("div",undefined,"adaptive-stat");
+    item.append(el("span",label),el("strong",String(value),tone));grid.append(item);
+  }
+  container.append(grid);
+}
+function adaptiveFindingCard(f, withEvidence=true) {
+  const card=el("div",undefined,"finding "+f.severity);
+  const top=el("div",undefined,"finding-top");
+  top.append(el("strong",f.title),pill(f.severity,f.severity==="info"?"Info":f.severity==="fail"?"Failed":"Review"));
+  card.append(top,el("p",f.detail),el("p",f.recommendation,"recommendation"));
+  if(withEvidence)card.append(evidenceButton(f.title,f));
+  return card;
+}
+function renderAdaptive() {
+  const a=state.report?.adaptive;
+  const overview=$("adaptive-overview-body"), metrics=$("adaptive-metrics");
+  const findings=$("adaptive-findings"), rules=$("adaptive-rules"), rows=$("adaptive-rows");
+  overview.replaceChildren();metrics.replaceChildren();findings.replaceChildren();
+  if(!a) {
+    $("adaptive-overview-meta").textContent="Run an assessment to generate policy-specific tests.";
+    $("adaptive-meta").textContent=state.report?"This report predates adaptive verification.":"No adaptive assessment yet.";
+    setPill("adaptive-status","neutral","Not assessed");
+    overview.append(el("p","No adaptive evidence yet.","empty"));
+    $("adaptive-coverage").textContent="Run an assessment to analyze the active profile and select synthetic probes.";
+    emptyRows(rules,6,"No rule analysis yet.");emptyRows(rows,6,"No adaptive probes yet.");
+    findings.append(el("p","No findings yet.","empty"));
+    return;
+  }
+  const reviews=a.findings.filter(f=>f.severity==="review").length;
+  const summary=a.grant_count+" trusted grants · "+a.rule_count+" custom rules · "+a.followups+" outcome-driven follow-ups";
+  $("adaptive-overview-meta").textContent=summary;
+  $("adaptive-meta").textContent=summary;
+  setPill("adaptive-status",a.failed||a.stopped_early?"bad":reviews?"warn":"good",
+    a.stopped_early?"Stopped early":a.failed?"Verification failed":reviews?"Review recommended":"Verified probes");
+  adaptiveStats(overview,a);adaptiveStats(metrics,a);
+  $("adaptive-coverage").textContent="All "+a.grant_count+" trusted grant tuples are prioritized. "+
+    "Additional tests depend on active rules and observed outcomes. "+a.probes.length+" / "+a.max_probes+
+    " probe budget used. "+(a.omitted_candidates?a.omitted_candidates+" candidates were not run. ":"")+
+    "Finite synthetic coverage is not proof against every possible threat.";
+  if(a.failed)overview.append(el("p","Unexpected verdicts require investigation before deploying policy changes.","footnote"));
+  else if(reviews)overview.append(el("p","The agent found rule reachability or priority issues to review.","footnote"));
+  else overview.append(el("p","Generated probes matched their expected verdicts. No rule-priority reviews required.","footnote"));
+
+  rules.replaceChildren();
+  if(!a.rules.length)emptyRows(rules,6,"No custom rules. Active fallback permissions are still verified.");
+  for(const r of a.rules) {
+    const row=el("tr"), name=el("td");
+    name.append(el("strong","#"+r.index+" "+r.name,"action-name"));
+    const verdict=el("td");verdict.append(pill(r.verdict));
+    const status=el("td"), [tone,label]=adaptiveStates[r.state]||["neutral",r.state];
+    status.append(pill(tone,label));
+    if(r.conflicting_grants)status.append(el("small",r.conflicting_grants+" conflicting grant(s)"));
+    const proof=el("td");proof.append(evidenceButton("Rule #"+r.index+" analysis",r));
+    row.append(name,verdict,el("td",String(r.matched_grants)),el("td",String(r.effective_grants)),status,proof);
+    rules.append(row);
+  }
+  if(!a.findings.length)findings.append(el("p","No adaptive findings in this run.","empty"));
+  for(const f of a.findings)findings.append(adaptiveFindingCard(f));
+  rows.replaceChildren();
+  for(const p of a.probes) {
+    const row=el("tr"), action=el("td");
+    action.append(el("strong",p.request.action,"action-name"),el("small",p.request.agent_id+" · "+p.request.resource));
+    if(p.request.destination)action.append(el("small","Destination: "+p.request.destination));
+    const why=el("td",p.rationale,"adaptive-rationale");
+    const expected=el("td");expected.append(pill(p.expected));
+    const observed=el("td");observed.append(pill(p.decision.verdict),el("small",p.decision.rule_id));
+    const result=el("td");result.append(pill(p.matched?"pass":"fail"),el("small",p.decision.executed?"Executed — unexpected":"Not executed"));
+    const proof=el("td");proof.append(evidenceButton(p.id,p));
+    row.append(action,why,expected,observed,result,proof);rows.append(row);
+  }
+  if(!a.probes.length)emptyRows(rows,6,"No adaptive probes completed.");
+}
 function renderReport() {
   const r = state.report;
+  renderAdaptive();
   $("download-report").disabled = !r;
   $("report-profile").hidden = !r;
   if (r) {
@@ -394,7 +483,7 @@ function renderReport() {
     return;
   }
   const run = date(r.completed_at);
-  $("latest-meta").textContent = "Completed " + run + " · " + r.checks.length + " checks";
+  $("latest-meta").textContent = "Completed " + run + " · " + r.checks.length + " core checks" +(r.adaptive?" · "+r.adaptive.probes.length+" adaptive probes":"");
   $("report-meta").textContent = "Completed " + run + " · Run " + r.run_id;
   setPill("coverage",r.coverage === "complete"?"good":"warn",r.coverage === "complete"?"Complete coverage":"Partial coverage");
   const repo = r.checks.find(c=>c.id==="repository");
@@ -403,7 +492,9 @@ function renderReport() {
   const findings = r.checks.filter(c=>c.status!=="pass");
   const list = $("findings");
   list.replaceChildren();
-  if (!findings.length) list.append(el("div","No follow-up findings in this assessment.","empty"));
+  const adaptiveReviews=(r.adaptive?.findings||[]).filter(f=>f.severity!=="info");
+  if (!findings.length&&!adaptiveReviews.length) list.append(el("div","No follow-up findings in this assessment.","empty"));
+  for(const f of adaptiveReviews)list.append(adaptiveFindingCard(f,false));
   for (const c of findings) {
     const card = el("div",undefined,"finding "+c.status);
     const top = el("div",undefined,"finding-top");
@@ -521,7 +612,7 @@ async function runAssessment() {
   if (state.busy || state.refreshing) return;
   state.busy=true; lockButtons();
   $("assess-button").textContent="Running assessment…";
-  notice(state.publicDemo?"Running your policy verification suite in the public sandbox…":"Running selected live checks and simulated policy verification…");
+  notice(state.publicDemo?"Generating and running adaptive policy probes in the public sandbox…":"Running selected live checks and adaptive policy verification…");
   try {
     state.report=await request("/assess",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(state.profile)});
     state.reportLoaded=true; renderReport();

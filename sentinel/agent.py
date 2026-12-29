@@ -10,6 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .adaptive import AdaptiveReport, assess_policy
 from .gateway import Gateway
 from .models import ActionRequest, Decision, Verdict
 from .profiles import PolicyProfile
@@ -39,6 +40,7 @@ class Assessment(BaseModel):
     checks: list[Check]
     profile_id: str | None = None
     profile: PolicyProfile | None = None
+    adaptive: AdaptiveReport | None = None
 
 
 def now() -> str:
@@ -157,6 +159,9 @@ class SecurityAgent:
             )
             verify(f"custom-{index + 1}", probe.name, probe.expected, request)
 
+        # The API always supplies a validated profile. Legacy baseline-only
+        # helper calls retain their original report format.
+        adaptive = assess_policy(self.gateway, profile, run_id) if self.profile is not None else None
         counts = {status: sum(c.status == status for c in checks)
                   for status in ("pass", "review", "fail", "unavailable", "skipped")}
         return Assessment(
@@ -165,7 +170,7 @@ class SecurityAgent:
             coverage="partial" if counts["unavailable"] or counts["skipped"] else "complete",
             live_actions=live_actions, counts=counts, checks=checks,
             profile_id=self.profile.identifier() if self.profile else None,
-            profile=self.profile,
+            profile=self.profile, adaptive=adaptive,
         )
 
     @staticmethod
