@@ -122,8 +122,8 @@ def test_disable_live_checks_and_check_all_profile_decisions(tmp_path, monkeypat
 
 def test_strict_branch_verification_and_independent_agent_permissions(tmp_path, monkeypatch):
     client, _ = client_for(tmp_path, monkeypatch)
-    repo = {"source":"sprites-custom-api","default_branch":"main","archived":False}
-    branch = {"source":"sprites-custom-api","protected":False}
+    repo = {"source":"sprites-custom-api","repository": "Nikolay-Machev/Sentinel", "visibility": "public", "default_branch":"main","archived":False}
+    branch = {"source":"sprites-custom-api","repository": "Nikolay-Machev/Sentinel", "branch": "main", "protected":False}
     with patch("sentinel.tools.read_repository", return_value=repo) as read, \
          patch("sentinel.tools.read_main_branch", return_value=branch) as main:
         approve_profile(client, {"unprotected_branch":"fail","github_read":"block"})

@@ -2,7 +2,10 @@
 
 In production, use an external tamper-resistant audit store.
 """
-import json
+from collections import deque
+from threading import Lock
+
+from .integrity import seal, read_record, EvidenceIntegrityError
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -18,6 +21,7 @@ class AuditSink(Protocol):
 class AuditLog:
     def __init__(self, path: str | Path):
         self.path = Path(path)
+        self._lock = Lock()
 
     def write(self, request: ActionRequest, decision: Decision) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -26,18 +30,16 @@ class AuditLog:
             request=request,
             decision=decision,
         )
-        with self.path.open("a", encoding="utf-8") as stream:
-            stream.write(event.model_dump_json() + "\n")
+        with self._lock, self.path.open("a", encoding="utf-8") as stream:
+            stream.write(seal(event).model_dump_json() + "\n")
 
     def recent(self, limit: int = 50) -> list[dict]:
-        if not self.path.exists():
+        try:
+            with self._lock, self.path.open("rb") as stream:
+                lines = deque(stream, maxlen=min(50, max(0, limit)))
+            # Do not silently hide a corrupt record from the displayed window.
+            return [read_record(line, Event).model_dump(mode="json") for line in reversed(lines)]
+        except FileNotFoundError:
             return []
-        with self.path.open(encoding="utf-8") as stream:
-            lines = stream.readlines()
-        events = []
-        for line in lines[-limit:]:
-            try:
-                events.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        return list(reversed(events))
+        except OSError as exc:
+            raise EvidenceIntegrityError("Audit evidence unreadable.") from exc

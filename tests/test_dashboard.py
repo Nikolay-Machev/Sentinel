@@ -16,9 +16,9 @@ def test_latest_report_is_saved_and_restored(tmp_path, monkeypatch):
     client = private_client(api.app)
     assert client.get("/assessment/latest").json() is None
     with patch("sentinel.tools.read_repository", return_value={
-        "source": "sprites-custom-api", "default_branch": "main", "archived": False,
+        "source": "sprites-custom-api", "repository": "Nikolay-Machev/Sentinel", "visibility": "public", "default_branch": "main", "archived": False,
     }), patch("sentinel.tools.read_main_branch", return_value={
-        "source": "sprites-custom-api", "protected": False,
+        "source": "sprites-custom-api", "repository": "Nikolay-Machev/Sentinel", "branch": "main", "protected": False,
     }):
         response = client.post("/assess")
         assert response.status_code == 200

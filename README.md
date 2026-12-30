@@ -38,6 +38,7 @@ The gateway enforces the verdict for calls routed through it. An on-demand asses
 | Autonomous assessment | Live GitHub posture reads, deterministic planning and adaptive synthetic probes |
 | Policy customization | Ordered rules, verification settings, custom expectations and reusable profiles |
 | Policy approval | Server-owned revisions, single-use review, risk confirmation, and independent re-verification before activation |
+| Evidence provenance | Separate policy authorization, gateway verdict and execution outcome; revision-bound assessments and checksummed evidence |
 | Change management | Impact comparisons, verified remediation proposals and explicit approval to apply |
 | Policy history | Version comparisons and freshly verified rollback as a new version |
 | Evidence and audit | Decision explanations, assessment reports and downloadable structured evidence |
@@ -69,7 +70,7 @@ flowchart LR
 
 The assessor first requests public repository metadata, then conditionally checks the default branch protection indicator for `main`. The fixed adapter only accepts these two read endpoints; caller input cannot select a different repository, HTTP method, destination or credential. Both reads were executed through the connector in the verified private v0.12 assessment.
 
-This integration is central to the demo: **Sprites mediates credential access, while Sentinel mediates what an agent is allowed to request.** The public demonstration shows a sanitized, timestamped snapshot of the actual connector run and uses the same policy engine for non-executing verification probes. See [Fly.io Sprites deployment](docs/deployment.md) and the [connector implementation](sentinel/connectors.py) for reproduction details.
+This integration is central to the demo: **Sprites mediates credential access, while Sentinel mediates what an agent is allowed to request.** The public demonstration shows a sanitized, timestamped historical snapshot of the operator’s connector run and uses the same policy engine for non-executing verification probes. See [Fly.io Sprites deployment](docs/deployment.md) and the [connector implementation](sentinel/connectors.py) for reproduction details.
 
 ## Try the demo
 
@@ -145,7 +146,7 @@ The private assessment flagged the default branch protection indicator for revie
 
 ## Scope and direction
 
-Sentinel is a **single-process, rule-based prototype**, not a production authorization platform. Private mode authenticates a single deployment operator; the registry still uses caller-declared workload identities, active policies are server-owned and require revision-bound independent approval, but policy history is browser-local and not tamper-evident. Review is a non-executing verdict, not an approval queue. There are no GitHub write operations, arbitrary repository scans, scheduled polling or LLM calls. The public sandbox never executes remote connector actions. Only calls routed through the gateway are subject to its policy.
+Sentinel is a **single-process, rule-based prototype**, not a production authorization platform. Private mode authenticates a single deployment operator; the registry still uses caller-declared workload identities, active policies are server-owned and require revision-bound independent approval, but policy history is browser-local and not tamper-evident. New report, audit and snapshot checksums detect record corruption, not authorship, deletion, ordering or deliberate rehashing by a writer. Review is a non-executing verdict, not an approval queue. There are no GitHub write operations, arbitrary repository scans, scheduled polling or LLM calls. The public sandbox never executes remote connector actions. Only calls routed through the gateway are subject to its policy.
 
 The broader project is a distributed enforcement layer with a central, authenticated control plane: trusted workload identities, authoritative policy distribution, scoped tool credentials, and centralized audit evidence. See [the architecture and roadmap](docs/architecture.md#roadmap) for what is implemented versus planned.
 

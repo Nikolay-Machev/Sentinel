@@ -6,6 +6,8 @@ import re
 import urllib.error
 import urllib.request
 
+from .models import Decision, Verdict
+
 REPO = "Nikolay-Machev/Sentinel"
 GATEWAY_PATTERN = r"http://sprite\.internal/v1/gateway/custom_api/[A-Za-z0-9_-]+"
 MAX_RESPONSE = 128 * 1024
@@ -82,3 +84,29 @@ def read_main_branch() -> dict:
         "branch": "main",
         "protected": data["protected"],
     }
+
+
+def completed_connector(decision: Decision | None) -> dict | None:
+    if (decision and decision.verdict == Verdict.ALLOW and decision.policy_verdict == Verdict.ALLOW
+            and decision.mode == "enforced"
+            and decision.executed and decision.execution_status == "succeeded"
+            and decision.adapter_kind == "sprites_connector" and isinstance(decision.result, dict)):
+        return decision.result
+    return None
+
+
+def verified_repository(decision: Decision | None) -> dict | None:
+    data = completed_connector(decision)
+    if (data and data.get("source") == "sprites-custom-api" and data.get("repository") == REPO
+            and data.get("visibility") == "public" and isinstance(data.get("archived"), bool)
+            and isinstance(data.get("default_branch"), str) and data["default_branch"]):
+        return data
+    return None
+
+
+def verified_branch(decision: Decision | None) -> dict | None:
+    data = completed_connector(decision)
+    if (data and data.get("source") == "sprites-custom-api" and data.get("repository") == REPO
+            and data.get("branch") == "main" and isinstance(data.get("protected"), bool)):
+        return data
+    return None

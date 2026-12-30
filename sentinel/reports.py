@@ -3,7 +3,10 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from .agent import Assessment
+from .agent import Assessment, validate_assessment
+from .integrity import read_record, EvidenceIntegrityError
+
+MAX_PRIVATE_REPORT_BYTES = 8 * 1024 * 1024
 
 
 class ReportStore:
@@ -11,6 +14,7 @@ class ReportStore:
         self.path = path
 
     def save(self, report: Assessment) -> None:
+        validate_assessment(report)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
         try:
@@ -30,7 +34,12 @@ class ReportStore:
 
     def load(self) -> Assessment | None:
         try:
-            content = self.path.read_text(encoding="utf-8")
+            with self.path.open("rb") as handle:
+                content = handle.read(MAX_PRIVATE_REPORT_BYTES + 1)
         except FileNotFoundError:
             return None
-        return Assessment.model_validate_json(content)
+        except OSError as exc:
+            raise EvidenceIntegrityError("Assessment unreadable.") from exc
+        if len(content) > MAX_PRIVATE_REPORT_BYTES:
+            raise EvidenceIntegrityError("Assessment exceeds the evidence size limit.")
+        return validate_assessment(read_record(content, Assessment))

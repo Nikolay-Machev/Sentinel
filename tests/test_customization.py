@@ -102,7 +102,7 @@ def test_custom_verification_expectations_are_independent_and_nonexecuting(tmp_p
 
 def test_rule_can_restrict_live_assessor_and_archived_severity(tmp_path,monkeypatch):
     client,_=setup(tmp_path,monkeypatch)
-    repo={"source":"sprites-custom-api","default_branch":"main","archived":True}
+    repo={"source":"sprites-custom-api","repository": "Nikolay-Machev/Sentinel", "visibility": "public", "default_branch":"main","archived":True}
     with patch("sentinel.tools.read_repository",return_value=repo) as read, \
          patch("sentinel.tools.read_main_branch") as branch:
         approve_profile(client, {"rules":[rule("block","repo/sentinel",agent="sentinel-assessor",action="read_repository")]})

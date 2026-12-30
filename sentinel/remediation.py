@@ -327,8 +327,9 @@ def repository_advisories(evidence: PublicEvidence | None, source: str) -> list[
 
 
 def build_plan(baseline: PolicyEngine, profile: PolicyProfile, *, report: Assessment | None = None,
-               snapshot: PublicEvidence | None = None) -> RemediationPlan:
-    matching = bool(report and report.profile_id == profile.identifier() and report.profile == profile)
+               snapshot: PublicEvidence | None = None, expected_binding=None) -> RemediationPlan:
+    matching = bool(report and report.profile_id == profile.identifier() and report.profile == profile
+                    and (expected_binding is None or report.policy_binding == expected_binding))
     assessment_status = "matching" if matching else "stale" if report else "none"
     # A recent matching gateway verification failure is independent evidence
     # that the engine may be broken. Do not mask it with a config patch.

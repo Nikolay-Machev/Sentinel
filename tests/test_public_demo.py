@@ -168,7 +168,7 @@ def test_public_evidence_is_small_and_requires_verified_read(tmp_path, monkeypat
     assert load_evidence(api.DEMO_EVIDENCE_PATH) == evidence
     data = client().get("/demo/evidence").json()
     assert set(data) == {"source", "repository", "verified_at", "archived",
-                         "default_branch_is_main", "main_protected"}
+                         "default_branch_is_main", "main_protected", "evidence_version", "evidence_digest"}
     assert data["source"] == "sprites-custom-api"
     # A simulated report can never produce the public evidence snapshot.
     import pytest
