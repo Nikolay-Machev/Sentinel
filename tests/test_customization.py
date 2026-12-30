@@ -1,4 +1,5 @@
 """Custom rules, profiles and test suites remain inside the read-only boundary."""
+from tests.helpers import approve_profile
 from unittest.mock import patch
 
 from tests.helpers import private_client
@@ -31,6 +32,7 @@ def test_ordered_rules_override_fallback_inside_baseline(tmp_path, monkeypatch):
     first = rule("review", "docs/*")
     second = rule("allow")
     with patch("sentinel.gateway.execute", return_value={"content":"synthetic"}) as execute:
+        approve_profile(client, {"document_read":"block","rules":[first,second]})
         a = client.post("/policy/evaluate", json={
             "scenario":"safe", "profile":{"document_read":"block","rules":[first,second]},
         }).json()
@@ -38,6 +40,7 @@ def test_ordered_rules_override_fallback_inside_baseline(tmp_path, monkeypatch):
         assert a["rule_id"]=="profile-rule-1"
         assert a["base_rule_id"]=="allow-demo-documents"
         execute.assert_not_called()
+        approve_profile(client, {"document_read":"block","rules":[second,first]})
         b=client.post("/policy/evaluate",json={
             "scenario":"safe","profile":{"document_read":"block","rules":[second,first]},
         }).json()
@@ -51,6 +54,7 @@ def test_wildcard_rule_cannot_expand_security_ceiling(tmp_path, monkeypatch):
     client,_=setup(tmp_path,monkeypatch)
     p={"rules":[rule("allow","*",agent="*",action="*")]}
     with patch("sentinel.gateway.execute") as execute:
+        approve_profile(client, p)
         for scenario in ("exfil", "admin"):
             decision=client.post("/policy/evaluate",json={"scenario":scenario,"profile":p}).json()
             assert decision["verdict"]=="block" and not decision["executed"]
@@ -78,6 +82,7 @@ def test_custom_verification_expectations_are_independent_and_nonexecuting(tmp_p
                   probe("Safety boundary","block",action="delete_repository",resource="repo/sentinel")],
     }
     with patch("sentinel.gateway.execute") as execute:
+        approve_profile(client, p)
         report=client.post("/assess",json=p).json()
         execute.assert_not_called()
     assert report["live_actions"]==0 and report["counts"]["skipped"]==2
@@ -100,9 +105,11 @@ def test_rule_can_restrict_live_assessor_and_archived_severity(tmp_path,monkeypa
     repo={"source":"sprites-custom-api","default_branch":"main","archived":True}
     with patch("sentinel.tools.read_repository",return_value=repo) as read, \
          patch("sentinel.tools.read_main_branch") as branch:
+        approve_profile(client, {"rules":[rule("block","repo/sentinel",agent="sentinel-assessor",action="read_repository")]})
         blocked=client.post("/assess",json={"rules":[rule("block","repo/sentinel",agent="sentinel-assessor",action="read_repository")]}).json()
         assert blocked["checks"][0]["status"]=="unavailable"
         read.assert_not_called()
+        approve_profile(client, {"archived_repository":"fail"})
         report=client.post("/assess",json={"archived_repository":"fail"}).json()
         assert report["checks"][0]["status"]=="fail"
         read.assert_called_once()

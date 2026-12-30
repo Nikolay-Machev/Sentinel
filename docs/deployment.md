@@ -24,7 +24,7 @@ Use the browser sign-in page from your local machine, or the authenticated API f
 ```bash
 curl -fsS -X POST http://127.0.0.1:8080/assess \
   -H "Authorization: Bearer $SENTINEL_ADMIN_TOKEN" \
-  -H "Content-Type: application/json" -d '{}'
+  -H "Content-Type: application/json"
 ```
 
 Export the configured token in the API client's trusted shell as well. A plain HTTP origin must use a loopback hostname/address and requests must come from an actual loopback client; never proxy that HTTP-only setup to other machines.
@@ -33,7 +33,7 @@ Export the configured token in the API client's trusted shell as well. A plain H
 
 Set `SENTINEL_PRIVATE_ORIGIN` to the exact browser-visible HTTPS origin, including any non-default port (no path, credentials or query). Keep the Sprite endpoint private. Either terminate HTTPS at Sentinel with a valid certificate or use a trusted TLS-terminating ingress that preserves the original Host header and provides a verified HTTPS scheme to the ASGI server. With Uvicorn behind a known proxy, configure `--proxy-headers --forwarded-allow-ips` to the **specific trusted ingress addresses** and prevent direct/untrusted access to the upstream listener. Never trust arbitrary forwarded headers or set the trusted list to `*`. Sentinel rejects inconsistent origin/transport rather than guessing from untrusted headers. If your Sprite ingress cannot be configured or verified this way, use the Sprite-console loopback workflow above for private assessments; the public demo has its own configuration.
 
-Set `SENTINEL_AUDIT_PATH` to a writable, access-restricted private path (default `data/audit.jsonl`). Run one worker; sessions and login attempt limits are held in that process.
+Set `SENTINEL_AUDIT_PATH` to a writable, access-restricted private path (default `data/audit.jsonl`). Set `SENTINEL_POLICY_PATH` to a separate writable, access-restricted persistent file (default `data/active-policy.json`). Private approval atomically replaces that file before activating the policy. Preserve and back it up across updates; removing it resets to Balanced. Invalid files and changed baselines fail startup. Restore a known compatible file or explicitly reinitialize under a trusted operator after reviewing the change. Never share the path between processes or untrusted users. Run one worker; sessions, pending approvals and login attempt limits are held in that process.
 
 ### Operator sessions
 
@@ -41,7 +41,7 @@ Set `SENTINEL_AUDIT_PATH` to a writable, access-restricted private path (default
 - The token is not sent back to the browser or saved in localStorage. HTTPS uses an opaque Secure/HttpOnly/SameSite=Strict host-only session cookie; the explicit loopback HTTP mode uses a separate local cookie. Sessions expire after one hour, are bounded to eight, and are revoked on sign-out or service restart. Replace the configured token and restart to rotate credentials.
 - Login is limited to ten attempts per minute per process, with an exact-Origin and JSON-body requirement. Browser mutations require the expected Origin; Bearer clients need no Origin but an incorrect one is rejected. Failed authentication returns no private evidence.
 - The authenticated OpenAPI JSON is available at `/openapi.json`, but CDN-based API explorers are disabled to avoid loading third-party scripts into the operator origin.
-- This is a single-operator prototype: anyone with the shared operator token has the same privileges. It does not implement workload authentication, separate roles, organization isolation, or durable session state. Browser-local configuration remains on the device after sign-out; use synthetic inputs and a dedicated browser profile.
+- This is a single-operator prototype: anyone with the shared operator token has the same privileges. It does not implement workload authentication, separate roles, organization isolation, or durable session state. Browser-local drafts and journal remain on the device after sign-out; use synthetic inputs and a dedicated browser profile.
 
 ## Fly.io Sprites connector
 
@@ -57,7 +57,7 @@ Public-demo mode is separate from the private operator mode. The same security e
 
 ## Safe deployment sequence
 
-First keep the Sprite URL private. With the connector already configured, run a private assessment with the Balanced profile and confirm repository evidence is verified. Export the public snapshot from the completed private report on that Sprite:
+First keep the Sprite URL private. With the connector already configured, verify the active server policy (approve Balanced if needed), then run a private assessment and confirm repository evidence is verified. Export the public snapshot from the completed private report on that Sprite:
 
 ```bash
 python -m sentinel.demo_evidence \
@@ -84,7 +84,7 @@ Public mode requires a canonical HTTPS origin at startup. The Fly.io HTTPS ingre
 - **Rate and work limits:** 12 POSTs/session and 40 globally per minute; computationally heavier assessment, comparison, restore, matrix and remediation requests also share a budget of 6/session and 16 globally per minute. All session-backed reads (including page loads) share 30/session and 120 globally per minute. At most 12 session-backed requests (of which at most 4 are POSTs) may be in flight; only one POST per session. Over-limit requests return HTTP 429 with Retry-After, before reading a request body or dispatching the handler.
 - **Evidence retention:** each session retains at most 50 audit events or 1 MiB of serialized event data, whichever is reached first, plus one assessment of at most 3 MiB. Larger reports return HTTP 413 without replacing the previous saved report; the attempted synthetic run may still leave audit events. Total retained serialized evidence is bounded to 64 MiB per process, not a total RAM ceiling.
 - These are intentionally shared, single-process limits, not a guarantee of fair admission, protection against distributed denial of service, or a spending cap. The public health/static routes and underlying ingress still incur traffic. A single persistent client can exhaust shared budgets. Do not increase the limits blindly; do not deploy the anonymous sandbox as a multi-tenant service.
-- No public legacy evaluation endpoint, API explorer, remote adapter execution, or private audit/report retrieval. User profiles remain browser-local and are validated per request. Use synthetic input only.
+- No public legacy evaluation endpoint, API explorer, remote adapter execution, or private audit/report retrieval. Active profiles and pending approvals are isolated in visitor sessions; they never read or write the private policy file. Use synthetic input only.
 - This design requires no paid inference, additional databases, or extra infrastructure. Hosting itself is metered: idle behavior, public traffic and available credits still matter. Check Fly.io billing settings before publication.
 
 ## Submission and shutdown checklist

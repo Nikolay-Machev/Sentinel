@@ -28,6 +28,9 @@
         const initial=e.version===1;
         if(initial){
           if(!["initial","migration"].includes(e.source)||e.profile_id!==null||e.review!==null||e.restored_from!==null)return null;
+        }else if(e.source==="sync"){
+          if(!id(e.profile_id)||e.review!==null||e.restored_from!==null||
+             (entries.length&&equal(entries.at(-1).profile,p)))return null;
         }else{
           if(!["apply","rollback"].includes(e.source)||!id(e.profile_id)||!e.review||!id(e.review.current_id)||
              !fields.every(k=>integer(e.review[k]))||!Array.isArray(e.review.warnings)||e.review.warnings.length>12||
@@ -39,7 +42,7 @@
           if(target&&(!equal(target.profile,p)||(target.profile_id&&target.profile_id!==e.profile_id)))return null;
         }
         entries.push({version:e.version,parent:e.parent,restored_from:e.restored_from,source:e.source,at:e.at,
-          profile:copy(p),profile_id:e.profile_id,review:initial?null:{current_id:e.review.current_id,
+          profile:copy(p),profile_id:e.profile_id,review:initial||e.source==="sync"?null:{current_id:e.review.current_id,
             ...Object.fromEntries(fields.map(k=>[k,e.review[k]])),warnings:copy(e.review.warnings)}});
       }
       return {schema:1,entries};
@@ -66,6 +69,13 @@
       source:restoredFrom===null?"apply":"rollback",at,profile:copy(profile),profile_id:comparison.proposed_id,review};
     return {schema:1,entries:[...journal.entries,entry].slice(-LIMIT)};
   }
+  function sync(journal,profile,profileId,at=new Date().toISOString()){
+    const previous=head(journal);
+    if(equal(previous.profile,profile))return journal;
+    const entry={version:previous.version+1,parent:previous.version,restored_from:null,source:"sync",
+      at,profile:copy(profile),profile_id:profileId,review:null};
+    return {schema:1,entries:[...journal.entries,entry].slice(-LIMIT)};
+  }
   function write(storage,expected,journal,normalize){
     // Reject corrupt or stale data before updating the authoritative journal.
     // localStorage has no multi-tab transaction; this is a best-effort stale-tab guard.
@@ -75,7 +85,7 @@
     storage.setItem(KEY,raw);
     return raw;
   }
-  const api={KEY,LIMIT,MAX_BYTES,first,parse,head,append,write};
+  const api={KEY,LIMIT,MAX_BYTES,first,parse,head,append,sync,write};
   if(typeof module==="object"&&module.exports)module.exports=api;
   else root.SentinelVersions=Object.freeze(api);
 })(globalThis);

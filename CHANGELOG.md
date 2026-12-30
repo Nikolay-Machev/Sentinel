@@ -11,6 +11,8 @@ Sentinel is a prototype. This summary records the major capabilities of the curr
 
 ## Post-v0.12 hardening
 
+- Server-owned active policy: single-use, expiring revision-bound approval, independent re-verification, explicit risk acknowledgement, atomic private persistence and isolated public-session state. All enforced API calls use the active policy.
+
 - Public sandbox admits sessions only on dashboard navigation, protects active visitors from eviction, and enforces idle/absolute expiry, strict route and origin checks, concurrent work and serialized evidence budgets.
 
 - Private operator authentication with an explicit deployment token, strict origin/transport checks, expiring revocable sessions and Bearer clients.

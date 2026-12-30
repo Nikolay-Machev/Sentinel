@@ -37,6 +37,7 @@ The gateway enforces the verdict for calls routed through it. An on-demand asses
 | Agent inventory | Declared identities, suspension and exact resource restrictions; verified permission matrix |
 | Autonomous assessment | Live GitHub posture reads, deterministic planning and adaptive synthetic probes |
 | Policy customization | Ordered rules, verification settings, custom expectations and reusable profiles |
+| Policy approval | Server-owned revisions, single-use review, risk confirmation, and independent re-verification before activation |
 | Change management | Impact comparisons, verified remediation proposals and explicit approval to apply |
 | Policy history | Version comparisons and freshly verified rollback as a new version |
 | Evidence and audit | Decision explanations, assessment reports and downloadable structured evidence |
@@ -144,7 +145,7 @@ The private assessment flagged the default branch protection indicator for revie
 
 ## Scope and direction
 
-Sentinel is a **single-process, rule-based prototype**, not a production authorization platform. Private mode authenticates a single deployment operator; the registry still uses caller-declared workload identities, profiles are browser-local and request-scoped, and its version history is not tamper-evident. Review is a non-executing verdict, not an approval queue. There are no GitHub write operations, arbitrary repository scans, scheduled polling or LLM calls. The public sandbox never executes remote connector actions. Only calls routed through the gateway are subject to its policy.
+Sentinel is a **single-process, rule-based prototype**, not a production authorization platform. Private mode authenticates a single deployment operator; the registry still uses caller-declared workload identities, active policies are server-owned and require revision-bound independent approval, but policy history is browser-local and not tamper-evident. Review is a non-executing verdict, not an approval queue. There are no GitHub write operations, arbitrary repository scans, scheduled polling or LLM calls. The public sandbox never executes remote connector actions. Only calls routed through the gateway are subject to its policy.
 
 The broader project is a distributed enforcement layer with a central, authenticated control plane: trusted workload identities, authoritative policy distribution, scoped tool credentials, and centralized audit evidence. See [the architecture and roadmap](docs/architecture.md#roadmap) for what is implemented versus planned.
 

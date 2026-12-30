@@ -122,6 +122,7 @@ function readLibrary() {
   } catch {}
   return [];
 }
+state.serverPolicy=null;
 state.profile=readProfile();
 state.library=readLibrary();
 function canonical(v) {
@@ -153,6 +154,29 @@ function initializeHistory(){
   }
 }
 initializeHistory();
+function adoptServerPolicy(active){
+  const profile=normalizeProfile(active.profile);
+  if(!profile)throw new Error("Server policy could not be validated.");
+  const previous=state.serverPolicy;
+  state.serverPolicy=active;
+  if(previous&&(previous.state_id!==active.state_id||previous.revision!==active.revision)){
+    state.impact=null;state.restore=null;
+  }
+  if(!sameProfile(activeVersion().profile,profile)){
+    try{
+      if(!historyCurrent())throw new Error(state.historyProblem);
+      const journal=SentinelVersions.sync(state.history,profile,active.profile_id);
+      state.historyToken=SentinelVersions.write(localStorage,state.historyToken,journal,normalizeProfile);
+      state.history=journal;state.versionComparison=null;
+    }catch(e){state.historyProblem="Server policy is active, but local history could not be synchronized: "+e.message;}
+  }
+  if(!sameProfile(state.profile,profile)){
+    state.profile=copy(profile);
+    state.impact=null;state.restore=null;
+    showProfileForm();invalidateRemediation("Server policy changed. Generate a fresh plan.");
+  }
+  renderImpact();renderRestore();renderVersions();renderAgents();
+}
 const activeVersion=()=>SentinelVersions.head(state.history);
 const versionByNumber=n=>state.history.entries.find(e=>e.version===Number(n));
 function historyWritable(){return !state.historyProblem&&!state.historyConflict;}
@@ -196,7 +220,7 @@ function updateVersionControls(){
 }
 function renderVersions(){
   const journal=state.history,head=activeVersion(),list=journal.entries;
-  $("versions-active").textContent="v"+head.version+" · "+state.profile.name+" active";
+  $("versions-active").textContent=state.serverPolicy?"Server r"+state.serverPolicy.revision+" · "+state.profile.name+" active":"Awaiting server policy";
   $("config-version").textContent="v"+head.version+" · "+list.length+" retained version(s)"+(historyWritable()?"":" · history unavailable for writes");
   setPill("versions-status",historyWritable()?"info":"bad",historyWritable()?"Browser-local journal":"Read-only history");
   const metrics=$("versions-metrics");metrics.replaceChildren();
@@ -207,10 +231,10 @@ function renderVersions(){
   for(const e of [...list].reverse()){
     const row=el("tr"),version=el("td"),profile=el("td"),source=el("td"),changes=el("td"),actions=el("td");
     version.append(el("strong","v"+e.version),el("small",new Date(e.at).toLocaleString()));
-    if(e.version===head.version)version.append(pill("good","Active"));
+    if(e.version===head.version&&state.serverPolicy&&sameProfile(e.profile,state.profile))version.append(pill("good","Active"));
     profile.append(el("strong",e.profile.name),el("small",e.profile_id??"Initial snapshot · not yet compared"),
       el("small",e.profile.rules.length+" rules · "+e.profile.probes.length+" tests · "+e.profile.agents.length+" agents"));
-    source.append(pill(e.source==="rollback"?"warn":"neutral",e.source==="rollback"?"Restored v"+e.restored_from:e.source==="migration"?"Migrated":e.source==="initial"?"Initial":"Applied"));
+    source.append(pill(e.source==="rollback"?"warn":"neutral",e.source==="rollback"?"Restored v"+e.restored_from:e.source==="migration"?"Migrated":e.source==="initial"?"Initial":e.source==="sync"?"Server sync":"Applied"));
     if(e.parent!==null)source.append(el("small","Parent v"+e.parent+(versionByNumber(e.parent)?"":" (pruned)")));
     if(e.source==="rollback"&&!versionByNumber(e.restored_from))source.append(el("small","Restore source pruned"));
     if(e.review){
@@ -304,7 +328,7 @@ function renderRestore(){
 }
 function cancelRestoreIfEdited(){
   if(!state.restore||sameProfile(state.restore.profile,getProfileForm()))return;
-  state.restore=null;state.impact=null;$("restore-confirm").checked=false;renderRestore();renderImpact();
+  state.restore=null;state.impact=null;$("restore-confirm").checked=false;$("approval-confirm").checked=false;renderRestore();renderImpact();
   $("profile-status").textContent="Historical draft was edited. Restore canceled; preview as a new configuration.";
 }
 async function stageRestore(version){
@@ -321,6 +345,7 @@ $("versions-export").addEventListener("click",()=>downloadJSON(state.history,"se
 $("versions-compare-export").addEventListener("click",()=>{if(state.versionComparison)downloadJSON(state.versionComparison,"sentinel-version-comparison.json");});
 $("versions-reload").addEventListener("click",()=>location.reload());
 $("restore-confirm").addEventListener("change",lockButtons);
+$("approval-confirm").addEventListener("change",lockButtons);
 $("restore-cancel").addEventListener("click",()=>loadDraft(state.profile));
 window.addEventListener("storage",e=>{if((e.key===SentinelVersions.KEY||e.key===null)&&e.newValue!==state.historyToken)markHistoryConflict();});
 
@@ -747,9 +772,8 @@ function storeProfile(p,review) {
   if(!historyCurrent())throw new Error(state.historyProblem);
   const restoredFrom=state.restore?.version??null;
   const journal=SentinelVersions.append(state.history,normalized,review.report,restoredFrom,
-    review.restoreReview?.warnings??[],sameProfile);
-  // Commit the active snapshot and version history together before changing
-  // effective browser state. Never claim success after a failed storage write.
+    review.approval?.warnings??[],sameProfile);
+  // Record the already-approved server change in the local convenience journal.
   if(journal!==state.history){
     state.historyToken=SentinelVersions.write(localStorage,state.historyToken,journal,normalizeProfile);
     state.history=journal;state.versionComparison=null;
@@ -759,7 +783,7 @@ function storeProfile(p,review) {
   $("restore-confirm").checked=false;
   invalidateRemediation("Applied profile changed. Generate a fresh plan.");
   let saved=true;
-  // Compatibility mirror only. The journal is the authoritative persisted state.
+  // Compatibility mirror only. The server owns the active revision.
   try {localStorage.setItem(profileKey,JSON.stringify(normalized));} catch {}
   const index=state.library.findIndex(x=>x.name===normalized.name);
   if(index>=0)state.library[index]=copy(normalized);
@@ -793,25 +817,26 @@ async function validateDraft(p) {
 }
 function freshImpact(p=getProfileForm()) {
   return !!state.impact && !state.impact.applied &&
-    sameProfile(state.impact.current,state.profile) && sameProfile(state.impact.draft,p);
+    sameProfile(state.impact.current,state.profile) && sameProfile(state.impact.draft,p) &&
+    state.serverPolicy?.state_id===state.impact.approval?.state_id && state.serverPolicy?.revision===state.impact.approval?.revision;
 }
 function invalidateImpact() {
   cancelRestoreIfEdited();
   if(!state.impact)return;
   if(state.impact.applied ? sameProfile(getProfileForm(),state.profile) : freshImpact())return;
-  state.impact=null;$("restore-confirm").checked=false;
+  state.impact=null;$("restore-confirm").checked=false;$("approval-confirm").checked=false;
   renderImpact();renderRestore();
 }
 async function previewImpact(p) {
-  if(state.busy||state.refreshing)return;
+  if(state.busy||state.refreshing||!state.serverPolicy)return;
   cancelRestoreIfEdited();
-  state.impact=null;$("restore-confirm").checked=false;
+  state.impact=null;$("restore-confirm").checked=false;$("approval-confirm").checked=false;
   state.busy=true;lockButtons();renderImpact();renderRestore();
   setPill("impact-status","info","Comparing…");
   $("impact-note").textContent="Evaluating both policies against the same bounded set of synthetic proposals.";
   const current=copy(state.profile),draft=copy(p),restore=state.restore;
   try {
-    const response=await authenticatedFetch(restore?"/policy/restore-preview":"/policy/impact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({current,proposed:draft})});
+    const response=await authenticatedFetch("/policy/change-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state_id:state.serverPolicy.state_id,revision:state.serverPolicy.revision,proposed:draft})});
     if(!response.ok){
       if(response.status===422){
         const result=await response.json(),first=result.detail?.[0];
@@ -819,17 +844,18 @@ async function previewImpact(p) {
       }
       if(response.status===429)throw new Error("Demo busy or rate-limited. Wait briefly and try again.");
       if(response.status===413)throw new Error("The two profiles exceed the 64 KB demo request limit.");
+      if(response.status===409)throw new Error((await response.json()).detail+" Refresh the dashboard.");
       throw new Error("Comparison failed (HTTP "+response.status+").");
     }
-    const data=await response.json(),report=restore?data.comparison:data;
+    const data=await response.json(),report=data.comparison;
     if(!sameProfile(report.current_profile,current)||!sameProfile(report.proposed_profile,draft))
       throw new Error("Server comparison does not match the exact reviewed profiles.");
     if(restore&&(state.restore!==restore||restore.base!==activeVersion().version||!historyCurrent()))
       throw new Error("Restore source changed. Reload or stage a fresh restore.");
-    state.impact={report,current,draft,applied:false,restoreReview:restore?data:null};
+    state.impact={report,current,draft,applied:false,approval:data,restoreReview:restore?data:null};
     if(!freshImpact()){state.impact=null;throw new Error("The draft changed during comparison. Preview again.");}
     renderImpact();renderRestore();renderAgents();
-    $("profile-status").textContent=restore?(data.ready?"Restore preview ready. Review the warnings and confirm before applying.":"Restore blocked. Inspect verification results."):report.proposed_consistent?"Preview ready. Review the comparison and explicitly apply the draft.":"Do not apply: the draft has unexpected verification results.";
+    $("profile-status").textContent=restore?(data.ready?"Restore preview ready. Review the warnings and confirm before applying.":"Restore blocked. Inspect verification results."):data.ready?"Preview ready. Review the comparison and confirm the listed risks.":"Approval blocked: inspect the verification results.";
   } catch(e){
     state.impact=null;renderImpact();renderRestore();renderAgents();
     setPill("impact-status","bad","Preview failed");
@@ -851,16 +877,35 @@ async function applyProfile(p) {
     $("profile-status").textContent="Not restored: verify and explicitly confirm the exact historical profile.";
     return;
   }
-  // The server validated both complete profiles during comparison. Apply only
-  // the exact normalized draft returned in that reviewed response.
-  try {
-    review.applied=true;
-    storeProfile(review.report.proposed_profile,review);
-    renderImpact();renderAgents();lockButtons();
-  } catch(e){
-    review.applied=false;
-    $("profile-status").textContent="Not applied: "+e.message;renderVersions();lockButtons();
+  if(!review.approval?.ready||!$("approval-confirm").checked){
+    $("profile-status").textContent="Confirm the server-reviewed changes and all listed risks.";
+    return;
   }
+  state.busy=true;lockButtons();
+  let receipt=null;
+  try{
+    const a=review.approval;
+    receipt=await request("/policy/approve",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({state_id:a.state_id,revision:a.revision,review_id:a.review_id,confirm:true,
+        acknowledgements:a.required_acknowledgements})});
+    state.serverPolicy=receipt;
+    if(!sameProfile(receipt.profile,review.report.proposed_profile))throw new Error("Server receipt differs from the reviewed profile.");
+    review.applied=true;
+    storeProfile(receipt.profile,review);
+    $("profile-status").textContent="Server approved revision "+receipt.revision+" · "+receipt.approval_id;
+    renderImpact();renderAgents();
+  }catch(e){
+    state.impact=null;state.restore=null;
+    if(receipt){
+      adoptServerPolicy(receipt);
+      $("profile-status").textContent="Server approved the policy, but local history could not be recorded: "+e.message;
+    }else{
+      state.serverPolicy=null;
+      $("profile-status").textContent="Approval not confirmed. Refresh to retrieve server state. "+e.message;
+    }
+    renderImpact();renderRestore();renderVersions();
+  }finally{state.busy=false;lockButtons();}
+
 }
 function loadDraft(p) {
   state.impact=null;state.restore=null;$("restore-confirm").checked=false;renderRestore();
@@ -920,7 +965,7 @@ function notice(message, type="") {
 }
 function markUpdated() {$("updated").textContent = "Updated " + date(new Date());}
 function lockButtons() {
-  $("assess-button").disabled = state.busy || state.refreshing || state.sessionExpired || !historyWritable();
+  $("assess-button").disabled = state.busy || state.refreshing || state.sessionExpired || !historyWritable() || !state.serverPolicy;
   $("refresh-button").disabled = state.busy || state.refreshing || state.sessionExpired;
   const locked=state.busy || state.refreshing || state.sessionExpired;
   document.querySelectorAll(".scenario-button, #profile-form button, #profile-form input, #profile-form select, #probe-form button, #probe-form input, #probe-form select, #view-agents button, #view-agents input, #view-agents select").forEach(b => {b.disabled=locked;});
@@ -932,9 +977,9 @@ function lockButtons() {
   $("saved-load").disabled=locked || !state.library.length;
   $("saved-delete").disabled=locked || !state.library.length;
   document.querySelectorAll("[data-edge=true]").forEach(b=>{b.disabled=true;});
-  $("profile-save").disabled=locked||!historyWritable()||!freshImpact()||!state.impact.report.proposed_consistent||
+  $("profile-save").disabled=locked||!historyWritable()||!freshImpact()||!state.impact.approval?.ready||!$("approval-confirm").checked||
     (state.restore&&(!state.impact.restoreReview?.ready||!$("restore-confirm").checked));
-  if(!historyWritable())document.querySelectorAll(".scenario-button,#probe-form button").forEach(b=>b.disabled=true);
+  if(!historyWritable()||!state.serverPolicy)document.querySelectorAll(".scenario-button,#probe-form button").forEach(b=>b.disabled=true);
   $("impact-export").disabled=locked||!state.impact||(!state.impact.applied&&!freshImpact());
   $("agent-add").disabled=locked||state.agentDraft.length>=agentLimit||!$("agent-form").hidden;
   $("agent-id").disabled=locked||!!state.agentEditing;
@@ -966,6 +1011,7 @@ async function request(path, options={}) {
   const r = await authenticatedFetch(path, {cache:"no-store", ...options});
   if (r.status===429) throw new Error("Demo busy or rate-limited. Wait briefly and try again.");
   if(r.status===413)throw new Error("Demo request or evidence exceeds its size or complexity limit.");
+  if(r.status===409)throw new Error((await r.json()).detail+" Refresh and retry.");
   if (!r.ok) throw new Error("Request failed (HTTP "+r.status+").");
   return r.json();
 }
@@ -1143,6 +1189,11 @@ const verificationLabels={inspect_repository:"Repository verification",inspect_b
 function verificationValue(v){return typeof v==="boolean"?(v?"Enabled":"Disabled"):(v==="fail"?"Fail check":"Review");}
 function renderImpact() {
   const i=state.impact,r=i?.report, results=$("impact-results");
+  const approval=i?.approval, alerts=$("approval-alerts");
+  alerts.replaceChildren();
+  $("approval-confirm-row").hidden=!approval?.ready||i.applied||!freshImpact();
+  for(const b of approval?.blockers??[])alerts.append(el("div",b,"finding fail"));
+  for(const w of approval?.warnings??[])alerts.append(el("div",w,"finding review"));
   if(!r){
     results.hidden=true;
     setPill("impact-status","neutral","Not previewed");
@@ -1151,10 +1202,10 @@ function renderImpact() {
   }
   const s=r.summary;
   results.hidden=false;
-  setPill("impact-status",i.applied?"good":!r.proposed_consistent?"bad":s.relaxed||s.manual_regressions? "warn":"good",
-    i.applied?"Applied comparison":!r.proposed_consistent?"Inconsistent draft": "Preview ready");
-  $("impact-note").textContent=i.applied?"Historical comparison — the reviewed draft was applied in this browser.":
-    r.proposed_consistent?"Review the results below, then apply the exact draft if the changes are intended. No policy has changed.":"The draft disagrees with the trusted specification. Applying is disabled.";
+  setPill("impact-status",i.applied?"good":!approval?.ready?"bad":s.relaxed||s.manual_regressions? "warn":"good",
+    i.applied?"Approved comparison":!approval?.ready?"Approval blocked": "Preview ready");
+  $("impact-note").textContent=i.applied?"Historical comparison — the reviewed draft was approved by the server.":
+    approval?.ready?"Review the results and confirm within five minutes. No policy has changed.":"Independent verification or revision checks prevent approval.";
   const comparison=$("impact-comparison");comparison.replaceChildren();
   for(const [label,profile,id] of [["Current at preview",r.current_profile,r.current_id],["Proposed draft",r.proposed_profile,r.proposed_id]]) {
     if(comparison.children.length)comparison.append(el("span","→","impact-arrow"));
@@ -1358,7 +1409,7 @@ async function refresh() {
   state.refreshing = true;
   lockButtons();
   notice("");
-  const result = await Promise.allSettled([request("/health"),request("/assessment/latest"),request("/events"),request("/demo/evidence")]);
+  const result = await Promise.allSettled([request("/health"),request("/assessment/latest"),request("/events"),request("/demo/evidence"),request("/policy/active")]);
   if(state.sessionExpired){state.refreshing=false;lockButtons();return;}
   const ok = result[0].status==="fulfilled" && result[0].value.status==="ok";
   const h = $("health"); h.className = "health "+(ok?"up":"down");
@@ -1368,6 +1419,9 @@ async function refresh() {
     $("logout-button").hidden=state.publicDemo;
   }
   if(result[3].status==="fulfilled")state.demoEvidence=result[3].value;
+  if(result[4].status==="fulfilled"){
+    try{adoptServerPolicy(result[4].value);}catch(e){state.serverPolicy=null;notice(e.message,"error");}
+  }else state.serverPolicy=null;
   renderDemo();
   if (result[1].status==="fulfilled") {
     if(state.remediation&&(state.remediation.plan.assessment_run_id??null)!==(result[1].value?.run_id??null))
@@ -1480,8 +1534,8 @@ $("matrix-verify").addEventListener("click",verifyAgentMatrix);
 $("matrix-export").addEventListener("click",()=>{const m=verifiedMatrix();if(m)downloadJSON(m,"sentinel-agent-matrix-"+m.profile_id+".json");});
 buildPermissionRows();
 showProfileForm();renderImpact();renderRemediation();renderVersions();renderRestore();
-$("profile-form").addEventListener("input",e=>{if(e.target.id==="restore-confirm")return;invalidateImpact();if(state.matrix&&!sameProfile(state.matrix.profile,getProfileForm()))state.matrix=null;renderAgents();lockButtons();});
-$("profile-form").addEventListener("change",e=>{if(e.target.id!=="restore-confirm")configChanged();});
+$("profile-form").addEventListener("input",e=>{if(["restore-confirm","approval-confirm"].includes(e.target.id))return;invalidateImpact();if(state.matrix&&!sameProfile(state.matrix.profile,getProfileForm()))state.matrix=null;renderAgents();lockButtons();});
+$("profile-form").addEventListener("change",e=>{if(!["restore-confirm","approval-confirm"].includes(e.target.id))configChanged();});
 $("profile-form").addEventListener("submit",e=>{e.preventDefault();applyProfile(getProfileForm());});
 $("profile-reset").addEventListener("click",()=>loadDraft(copy(defaults)));
 $("profile-discard").addEventListener("click",()=>loadDraft(copy(state.profile)));

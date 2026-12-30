@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .agent import Assessment, SecurityAgent
+from .approval import ActivePolicy, ApprovalConflict, ApproveRequest, ChangeReview, PolicyState, ReviewRequest
 from .audit import AuditLog
 from .auth import OperatorSessions, PrivateAuthGuard, PrivateAuthSettings
 from .gateway import Gateway
@@ -49,6 +50,8 @@ gateway = Gateway(
     PolicyEngine(),
     AuditLog(os.getenv("SENTINEL_AUDIT_PATH", "data/audit.jsonl")),
 )
+private_policy_state = None if PUBLIC_DEMO else PolicyState(
+    Path(os.getenv("SENTINEL_POLICY_PATH", "data/active-policy.json")), gateway.policy)
 assessment_lock = Lock()
 remediation_lock = Lock()
 
@@ -76,7 +79,7 @@ SCENARIOS = {
 class ScenarioRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scenario: Literal["safe", "issues", "github", "exfil", "admin"]
-    profile: PolicyProfile = Field(default_factory=PolicyProfile)
+    profile: PolicyProfile | None = None
 
 
 class PreviewRequest(BaseModel):
@@ -97,10 +100,34 @@ class PreviewResult(BaseModel):
 
 
 def configured(profile: PolicyProfile, request: Request) -> Gateway:
-    # The profile is request-local. The shared baseline and audit store are
-    # never mutated by a browser's policy settings.
+    # Enforcement callers obtain the profile from the server policy state;
+    # synthetic preview callers may supply an arbitrary validated draft.
     audit = request.state.demo_session.audit if PUBLIC_DEMO else gateway.audit
     return Gateway(ProfilePolicy(gateway.policy, profile), audit, live_enabled=not PUBLIC_DEMO)
+
+
+def policy_state(request: Request) -> PolicyState:
+    return request.state.demo_session.policy_state if PUBLIC_DEMO else private_policy_state
+
+
+@app.exception_handler(ApprovalConflict)
+async def policy_conflict(request: Request, error: ApprovalConflict):
+    return JSONResponse({"detail": str(error)}, status_code=409)
+
+
+@app.get("/policy/active", response_model=ActivePolicy)
+def active_policy(request: Request) -> ActivePolicy:
+    return policy_state(request).snapshot()
+
+
+@app.post("/policy/change-preview", response_model=ChangeReview)
+def change_preview(review: ReviewRequest, request: Request) -> ChangeReview:
+    return policy_state(request).review(gateway.policy, review)
+
+
+@app.post("/policy/approve", response_model=ActivePolicy)
+def approve_policy(approval: ApproveRequest, request: Request) -> ActivePolicy:
+    return policy_state(request).approve(gateway.policy, approval)
 
 
 def report_store() -> ReportStore:
@@ -112,14 +139,15 @@ def assess(request: Request, profile: PolicyProfile | None = None) -> Assessment
     if not assessment_lock.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="An assessment is already running.")
     try:
-        selected = profile or PolicyProfile()
-        report = SecurityAgent(configured(selected, request), selected, live_enabled=not PUBLIC_DEMO).assess()
-        if PUBLIC_DEMO:
-            if not request.state.demo_session.save_report(report):
-                raise HTTPException(status_code=413, detail="Assessment exceeds the demo evidence size limit; use a smaller profile.")
-        else:
-            report_store().save(report)
-        return report
+        with policy_state(request).enforce(gateway.policy, profile) as active:
+            selected = active.profile
+            report = SecurityAgent(configured(selected, request), selected, live_enabled=not PUBLIC_DEMO).assess()
+            if PUBLIC_DEMO:
+                if not request.state.demo_session.save_report(report):
+                    raise HTTPException(status_code=413, detail="Assessment exceeds the demo evidence size limit; use a smaller profile.")
+            else:
+                report_store().save(report)
+            return report
     finally:
         assessment_lock.release()
 
@@ -186,7 +214,8 @@ def remediate(profile: PolicyProfile, request: Request) -> RemediationPlan:
 def evaluate_scenario(request: ScenarioRequest, http_request: Request) -> Decision:
     action = ActionRequest(agent_id="research-bot", task="Fixed policy lab scenario",
                            **SCENARIOS[request.scenario])
-    decision = configured(request.profile, http_request).handle(action)
+    with policy_state(http_request).enforce(gateway.policy, request.profile) as active:
+        decision = configured(active.profile, http_request).handle(action)
     if PUBLIC_DEMO and action.action not in {"read_document", "list_issues"} and not decision.simulation_safe:
         # The public connector and denied-action scenarios are preview-only.
         # Do not expose unexpected adapter output or present a successful verdict.
@@ -207,11 +236,11 @@ def preview(request: PreviewRequest, http_request: Request) -> PreviewResult:
 
 @app.post("/evaluate", response_model=Decision)
 def evaluate(request: ActionRequest, http_request: Request) -> Decision:
-    # Legacy API always enforces the server default; arbitrary callers cannot
-    # alter the baseline or obtain additional capabilities.
+    # Legacy API enforces the same server-approved profile.
     if PUBLIC_DEMO:
         raise HTTPException(status_code=404, detail="Not available in the public demo.")
-    return configured(PolicyProfile(), http_request).handle(request)
+    with policy_state(http_request).enforce(gateway.policy) as active:
+        return configured(active.profile, http_request).handle(request)
 
 
 @app.get("/events")

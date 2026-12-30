@@ -1,4 +1,5 @@
 """Exercise public resource and isolation boundaries entirely in-process."""
+from tests.helpers import approve_profile
 import asyncio
 import os
 import subprocess
@@ -306,6 +307,7 @@ def test_large_valid_profile_remains_usable(tmp_path, monkeypatch):
     assert browser.post("/policy/validate", json=profile).status_code == 200
     compared = browser.post("/policy/impact", json={"current": profile, "proposed": profile})
     assert compared.status_code == 200
+    approve_profile(browser, profile)
     result = browser.post("/assess", json=profile)
     assert result.status_code == 200
     assert browser.get("/assessment/latest").json() == result.json()
