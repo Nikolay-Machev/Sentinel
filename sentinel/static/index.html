@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sentinel · Security control plane</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=0.12">
+  <link rel="stylesheet" href="/static/dashboard.css?v=0.12.3">
   <script src="/static/versions.js?v=0.12" defer></script>
-  <script src="/static/dashboard.js?v=0.12.2" defer></script>
+  <script src="/static/tour.js?v=0.12.3" defer></script>
+  <script src="/static/dashboard.js?v=0.12.3" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -19,6 +20,7 @@
     </a>
     <nav aria-label="Main navigation">
       <a href="#overview" class="nav-link" data-view="overview" aria-current="page"><span class="nav-icon" aria-hidden="true">▦</span>Overview</a>
+      <a href="#tour" id="tour-nav" class="nav-link" data-view="tour" hidden><span class="nav-icon" aria-hidden="true">▷</span>Guided demo</a>
       <a href="#assessment" class="nav-link" data-view="assessment"><span class="nav-icon" aria-hidden="true">▤</span>Assessment</a>
       <a href="#remediation" class="nav-link" data-view="remediation"><span class="nav-icon" aria-hidden="true">✧</span>Remediation</a>
       <a href="#agents" class="nav-link" data-view="agents"><span class="nav-icon" aria-hidden="true">◎</span>Agents</a>
@@ -48,7 +50,7 @@
       <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
       <div id="demo-banner" class="demo-banner" hidden>
         <div><strong>Public Hackmas sandbox</strong><p>Experiment with real policy enforcement and synthetic tests. Remote reads are disabled for visitors; audit history is temporary and isolated to this browser session. Sessions expire after inactivity.</p></div>
-        <a class="text-link" href="#policy">Try a policy test →</a>
+        <a class="text-link" href="#tour">Start guided demo →</a>
       </div>
 
       <section id="view-overview" class="view" aria-labelledby="page-title">
@@ -86,6 +88,39 @@
           <div class="panel-header"><div><h2>Recent decisions</h2><p>Most recent gateway activity; simulations are labeled.</p></div><a href="#audit" class="text-link">All audit events →</a></div>
           <div class="table-scroll"><table><thead><tr><th>Time</th><th>Action</th><th>Agent</th><th>Gateway verdict</th><th>Execution / policy</th><th>Evidence</th></tr></thead><tbody id="recent-events"><tr><td colspan="6" class="empty-cell">Loading audit events…</td></tr></tbody></table></div>
         </article>
+      </section>
+
+      <section id="view-tour" class="view" hidden aria-labelledby="page-title">
+        <article class="panel" id="tour-unavailable" hidden><div class="config-body"><p>The guided demo is available only in the public sandbox. Use the normal operator controls in private mode.</p><a href="#overview" class="text-link">Return to Overview →</a></div></article>
+        <div id="tour-content" hidden>
+          <div class="profile-strip"><span id="tour-active">Loading active policy…</span><a href="#overview" class="text-link">View historical Sprites connector evidence →</a></div>
+          <article class="panel tour-step">
+            <div class="panel-header"><div><h2>1. See the enforcement boundary</h2><p>Compare a synthetic document read with a prohibited data export proposal.</p></div><span id="tour-first-status" class="pill neutral">Not run</span></div>
+            <div class="config-body">
+              <p class="footnote">Balanced normally allows the synthetic read and blocks export. Actual results depend on your active policy; no external data is sent.</p>
+              <button type="button" class="primary" id="tour-compare">Compare decisions</button>
+              <div id="tour-first-results" class="tour-results" aria-live="polite"></div>
+            </div>
+          </article>
+          <article class="panel tour-step">
+            <div class="panel-header"><div><h2>2. Restrict a single resource</h2><p>Change research-bot’s access to the synthetic research notes without expanding any permissions.</p></div><span id="tour-second-status" class="pill neutral">Not started</span></div>
+            <div class="config-body">
+              <p class="footnote">Stage a draft and inspect its server-verified impact in Configuration. You must explicitly accept the listed risks and apply it there. Return here to retest.</p>
+              <div class="compact-actions"><button type="button" class="primary" id="tour-stage">Stage restriction &amp; preview</button><a href="#settings" class="text-link">Open Configuration →</a><button type="button" class="secondary" id="tour-retest">Retest document read</button></div>
+              <p id="tour-stage-note" class="footnote" role="status"></p>
+              <div id="tour-second-results" class="tour-results" aria-live="polite"></div>
+            </div>
+          </article>
+          <article class="panel tour-step">
+            <div class="panel-header"><div><h2>3. Verify the active policy</h2><p>Let the assessor generate and run policy-specific synthetic probes.</p></div><span id="tour-third-status" class="pill neutral">Not run</span></div>
+            <div class="config-body">
+              <button type="button" class="primary" id="tour-assess">Run autonomous assessment</button>
+              <div id="tour-assessment" class="tour-results" aria-live="polite"></div>
+              <div class="compact-actions"><a href="#assessment" class="text-link">Assessment report →</a><a href="#audit" class="text-link">Audit log →</a><a href="#remediation" class="text-link">Explore remediation →</a></div>
+            </div>
+          </article>
+          <p class="footnote">Your walkthrough uses the same real server-side policy engine and approval flow as the rest of Sentinel. Its progress resets on reload; approved policy remains in your isolated visitor session. See Overview for historical connector evidence, not a live visitor read.</p>
+        </div>
       </section>
 
       <section id="view-assessment" class="view" hidden aria-labelledby="page-title">
@@ -191,6 +226,7 @@
       </section>
 
       <section id="view-settings" class="view" hidden aria-labelledby="page-title">
+        <div id="tour-return" class="profile-strip" hidden><span>Guided demo: review the exact proposed changes, confirm and apply, then retest.</span><a href="#tour" class="text-link">Return to guided demo →</a></div>
         <form id="profile-form">
           <div class="profile-strip"><span id="config-version">Active version</span><a href="#versions" class="text-link">Policy history →</a></div>
           <article class="panel">

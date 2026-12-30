@@ -74,15 +74,13 @@ This integration is central to the demo: **Sprites mediates credential access, w
 
 ## Try the demo
 
-**Fast walkthrough (about two minutes):**
+**Guided walkthrough (about two minutes):**
 
-1. Open **Overview** to see recent policy decisions and assessment evidence.
-2. Run an **Assessment** to exercise the mandatory and adaptive policy checks.
-3. In **Policy lab**, compare an authorized document read with a prohibited export. Inspect the verdict, matched rule and execution status.
-4. In **Configuration**, load **Policy review example**, preview its impact, apply it and run an assessment.
-5. Open **Remediation**, generate a plan and stage a verified cleanup. Preview and apply it, then inspect the lineage in **Policy history**.
+1. In the public sandbox, open **Guided demo** and compare an authorized synthetic document read with a prohibited data-export proposal. Inspect the actual verdict, rule and execution outcome.
+2. Stage the narrow research-notes restriction. In **Configuration**, review the server-generated impact comparison, acknowledge the listed risks, and apply the exact reviewed draft. Return to Guided demo and retest the same request.
+3. Run the autonomous assessment and inspect the current policy's adaptive probes, execution evidence and audit decisions. The public report explicitly skips live connector reads; the genuine historical Sprites connector snapshot is on Overview.
 
-The longer [demo walkthrough](docs/demo.md) includes the agent matrix, custom verification and rollback.
+The guided path starts from the Balanced default in a fresh visitor session and requires six POST requests (three heavier operations), within the normal session budget. For the longer walkthrough with agent inventory, remediation and rollback, see the [demo guide](docs/demo.md). For recording and submission preparation see the [submission checklist](docs/submission.md).
 
 **Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://sentinel-gateway-caont.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below needs no external credentials; generate a local operator token.
 
@@ -119,7 +117,7 @@ The allowed request returns synthetic document content. Change the action to `ex
 
 ```bash
 python -m pytest -q
-node --test tests/test_versions.cjs
+node --test tests/test_*.cjs
 ```
 
 Both suites run in [GitHub Actions](https://github.com/Nikolay-Machev/Sentinel/actions/workflows/tests.yml).

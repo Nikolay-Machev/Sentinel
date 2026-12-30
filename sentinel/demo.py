@@ -42,7 +42,7 @@ MAX_AUDIT_EVENTS = 50
 MAX_AUDIT_BYTES = 1024 * 1024
 MAX_REPORT_BYTES = 3 * 1024 * 1024
 
-STATIC_PATHS = {"/static/dashboard.css", "/static/dashboard.js", "/static/versions.js"}
+STATIC_PATHS = {"/static/dashboard.css", "/static/dashboard.js", "/static/versions.js", "/static/tour.js"}
 GET_PATHS = {"/", "/assessment/latest", "/events", "/demo/evidence", "/policy/default", "/policy/active"}
 POST_PATHS = {"/assess", "/policy/evaluate", "/policy/preview", "/policy/validate",
               "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview", "/policy/change-preview", "/policy/approve"}
