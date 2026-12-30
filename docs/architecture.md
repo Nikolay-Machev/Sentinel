@@ -8,7 +8,7 @@ Sentinel separates policy evaluation, mediated execution, verification, and poli
 
 ```mermaid
 flowchart TD
-    R["Structured ActionRequest"] --> V["Validate request and profile"]
+    R["Structured ActionRequest"] --> V["Validate request; load approved profile"]
     V --> B["Trusted YAML policy"]
     B --> C["Independent fixed delegation ceiling"]
     C --> P["First matching profile rule or fallback"]
@@ -22,7 +22,7 @@ flowchart TD
 
 A rule is not an arbitrary tool definition. All executable operations must already be delegated by the code-owned permission ceiling and base policy. Rules and fallback permissions select verdicts only within this ceiling; suspension and resource restrictions can further reduce authority. A simulation goes through the preview path and never executes a tool even when its verdict is Allow.
 
-The fixed ceiling contains six trusted agent/action/resource tuples across five action/resource targets. Registration alone provisions no permission. The diagram depicts profile-aware dashboard and assessment requests; the private legacy evaluation endpoint uses the trusted server default policy instead of a browser profile. The connector binds to the single public Sentinel repository; a request cannot supply a GitHub URL or select a different repository.
+The fixed ceiling contains six trusted agent/action/resource tuples across five action/resource targets. Registration alone provisions no permission. The dashboard, assessment and private legacy evaluation endpoint all enforce the server-owned active profile. Draft previews remain non-executing. The connector binds to the single public Sentinel repository; a request cannot supply a GitHub URL or select a different repository.
 
 ## Assessment and change lifecycle
 
@@ -37,15 +37,18 @@ flowchart LR
     R --> M["Remediation proposal"]
     U["Operator draft"] --> P["Impact preview"]
     M --> P
-    P --> H["Explicit apply"]
-    H --> J["Browser-local version journal"]
+    P --> H["Revision-bound review + explicit approval"]
+    H --> Q["Independent re-verification"]
+    Q --> W["Server active policy"]
+    W --> A
+    W --> J["Browser-local version journal"]
     J --> K["Fresh restore preview"]
-    K --> H
+    K --> P
 ```
 
 The assessor can make up to two bounded live GitHub reads in private mode. Its synthetic verification covers fixed scenarios and user expectations; the adaptive pass separately derives expected verdicts without using the gateway's observed result as the answer. It analyzes the finite permission set, probes rule boundaries and adds follow-ups after mismatches. These are checks over known grants and sampled neighboring requests, not exhaustive proof.
 
-Impact previews and remediation comparisons are non-executing and audit-free. A remediation candidate is staged rather than automatically applied; a fresh comparison is required before committing changes in the dashboard. Rollback is another explicitly previewed configuration change, recorded as a new local version. The UI's apply step is not a server-side, authenticated commit.
+Impact previews and remediation comparisons are non-executing and audit-free. A remediation candidate is staged rather than automatically applied; a fresh comparison is required before committing changes in the dashboard. Rollback is another explicitly previewed configuration change, recorded as a new local version. The server binds approval to the exact candidate and active revision, requires acknowledgment of the reported risks, re-verifies, and commits atomically before executing any later action under the new profile. Private state persists to a protected file; public state is isolated per session.
 
 ## Module map
 
@@ -61,7 +64,8 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 | [`audit.py`](../sentinel/audit.py), [`reports.py`](../sentinel/reports.py) | Private audit and assessment persistence |
 | [`demo.py`](../sentinel/demo.py), [`demo_evidence.py`](../sentinel/demo_evidence.py) | Public session controls and sanitized connector evidence |
 | [`auth.py`](../sentinel/auth.py) | Private operator transport, authentication and session boundary |
-| [`api.py`](../sentinel/api.py), [dashboard](../sentinel/static/) | FastAPI routes, dashboard, browser-local profiles and version journal |
+| [`approval.py`](../sentinel/approval.py) | Server-owned active policy, expiring reviews, atomic activation and private state persistence |
+| [`api.py`](../sentinel/api.py), [dashboard](../sentinel/static/) | FastAPI routes, dashboard, reusable local profiles and version journal |
 | [Default policy](../policies/default.yaml), [tests](../tests/) | Code-owned policy and regression suite |
 
 ## Trust and deployment
@@ -70,11 +74,11 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 | --- | --- | --- |
 | Operator access | Fail-closed deployment token, opaque expiring browser sessions, same-origin mutation checks and validated transport | Single shared operator role, no federated identity or multi-user separation |
 | Agent identity | Declared IDs with finite delegated grants | No verified workload identity; IDs are not credentials |
-| Policy | Trusted baseline and independent fixed ceiling; validated per-request restrictions | Browser profile is not the authoritative organization policy |
+| Policy | Trusted baseline and independent fixed ceiling; server-approved active restrictions | Single-process file or public-session state, not distributed organizational policy |
 | Execution | Allowlisted adapters with policy checks before dispatch | No OS-level sandbox or protection for tools called outside Sentinel |
 | Credentials | Fine-grained read-only GitHub token held by Sprites gateway | Access must also be scoped and maintained by the operator |
 | Audit | Private local JSONL; public bounded visitor-session data | Not centralized, immutable or tamper-evident |
-| Policy versions | Browser-local journal with explicit preview/apply/restore | No durable multi-user transaction, signed revisions or authenticated approval |
+| Policy versions | Server-owned active revision with explicit approval and browser-local historical snapshots | No durable multi-user transaction, signed revisions or immutable policy history |
 | Public demo | Separate mode, no remote execution, non-evicting session admission, bounded concurrency/JSON complexity and serialized evidence budgets | Not a hardened public multi-tenant platform or guaranteed cost ceiling |
 
 The [deployment guide](deployment.md) explains how to verify private mode and configure the restricted demo before any public exposure.

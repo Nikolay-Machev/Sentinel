@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 
+from .approval import PolicyState
 from .agent import Assessment
 from .models import ActionRequest, Decision, Event
 
@@ -41,11 +42,11 @@ MAX_AUDIT_BYTES = 1024 * 1024
 MAX_REPORT_BYTES = 3 * 1024 * 1024
 
 STATIC_PATHS = {"/static/dashboard.css", "/static/dashboard.js", "/static/versions.js"}
-GET_PATHS = {"/", "/assessment/latest", "/events", "/demo/evidence", "/policy/default"}
+GET_PATHS = {"/", "/assessment/latest", "/events", "/demo/evidence", "/policy/default", "/policy/active"}
 POST_PATHS = {"/assess", "/policy/evaluate", "/policy/preview", "/policy/validate",
-              "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview"}
+              "/policy/impact", "/agents/matrix", "/policy/remediate", "/policy/restore-preview", "/policy/change-preview", "/policy/approve"}
 HEAVY_PATHS = {"/assess", "/policy/impact", "/agents/matrix", "/policy/remediate",
-               "/policy/restore-preview"}
+               "/policy/restore-preview", "/policy/change-preview", "/policy/approve"}
 
 
 def validate_public_origin(raw: str) -> str:
@@ -123,6 +124,7 @@ class MemoryAudit:
 class DemoSession:
     created_at: float
     last_seen: float
+    policy_state: PolicyState = field(default_factory=PolicyState)
     audit: MemoryAudit = field(default_factory=MemoryAudit)
     _report: bytes | None = field(default=None, repr=False)
     posts: deque = field(default_factory=deque)

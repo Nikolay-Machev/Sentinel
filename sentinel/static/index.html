@@ -203,7 +203,7 @@
                 <div class="setting-field"><span>Import / export</span><input id="profile-import" type="file" accept=".json,application/json" aria-label="Import profile JSON"><button type="button" class="secondary small" id="profile-export">Export active JSON</button></div>
               </div>
               <div class="compact-actions"><button type="button" class="secondary" id="preset-load">Load preset into editor</button></div>
-              <p class="footnote">Loading a preset, saved profile or JSON file changes only the draft. Preview the impact and apply the reviewed draft to save it locally. Try the Policy review example to examine overlapping and unreachable rules. Use synthetic data only.</p>
+              <p class="footnote">Loading a preset, saved profile or JSON file changes only the draft. Preview the impact and approve the reviewed draft on the server. Try the Policy review example to examine overlapping and unreachable rules. Use synthetic data only.</p>
             </div>
           </article>
           <article class="panel">
@@ -255,6 +255,8 @@
               <div class="impact-comparison" id="impact-comparison"></div>
               <div class="impact-metrics" id="impact-metrics"></div>
               <div id="impact-warnings" class="impact-warnings"></div>
+              <div id="approval-alerts" class="impact-warnings"></div>
+              <label class="toggle-row" id="approval-confirm-row" hidden><input type="checkbox" id="approval-confirm"><span><strong>I reviewed the exact changes and accept the listed risks</strong><small>Approval is single-use and expires after five minutes. The server independently verifies the change again before activation.</small></span></label>
               <div class="adaptive-subhead"><h3>Effective permission changes</h3><span class="caption-text">All six trusted grants</span></div>
               <div class="table-scroll"><table><thead><tr><th>Agent / resource</th><th>Current verdict</th><th>Draft verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-grants"></tbody></table></div>
               <details class="impact-detail">
@@ -290,7 +292,7 @@
               <div class="compact-actions"><button type="button" class="secondary small" id="restore-cancel">Cancel restore</button></div>
             </div>
           </article>
-          <div class="config-actions"><p id="profile-status" role="status">Preview the draft before applying it. Applied settings are stored in this browser.</p><div><button type="button" class="secondary" id="profile-discard">Revert draft to active</button><button type="button" class="secondary" id="profile-reset">Load defaults</button><button type="submit" class="primary" id="profile-save" disabled>Apply configuration</button></div></div>
+          <div class="config-actions"><p id="profile-status" role="status">Preview the draft before applying it. Active settings are enforced by the server; history is stored in this browser.</p><div><button type="button" class="secondary" id="profile-discard">Revert draft to active</button><button type="button" class="secondary" id="profile-reset">Load defaults</button><button type="submit" class="primary" id="profile-save" disabled>Apply configuration</button></div></div>
         </form>
       </section>
 

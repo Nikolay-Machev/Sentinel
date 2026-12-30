@@ -1,4 +1,5 @@
 """Conservative, bounded remediation planning and public sandbox isolation."""
+from tests.helpers import approve_profile
 from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -222,6 +223,7 @@ def test_public_endpoint_isolated_request_local_and_no_private_report_access(tmp
     a,b=public_client(api.app, "https://demo.example"),public_client(api.app, "https://demo.example")
     p=policy_example().model_dump(mode="json")
     with patch("sentinel.gateway.execute") as execute,patch("sentinel.api.report_store") as store:
+        approve_profile(a, p)
         assessment=a.post("/assess",json=p).json()
         r=a.post("/policy/remediate",json=p);other=b.post("/policy/remediate",json={})
         execute.assert_not_called();store.assert_not_called()

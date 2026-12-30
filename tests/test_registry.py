@@ -1,4 +1,5 @@
 """Agent registration never creates authority; lifecycle and restrictions are enforced."""
+from tests.helpers import approve_profile
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -175,6 +176,7 @@ def test_api_enforces_registry_and_assessment_verifies_suspension(tmp_path,monke
         matrix=client.post("/agents/matrix",json=p.model_dump(mode="json"))
         assert matrix.status_code==200 and matrix.json()["allowed"]==2
         assert not g.audit.path.exists()
+        approve_profile(client, p)
         decision=client.post("/policy/evaluate",json={"scenario":"safe","profile":p.model_dump(mode="json")}).json()
         assert decision["verdict"]=="block" and not decision["executed"]
         assessment=client.post("/assess",json=p.model_dump(mode="json")).json()
@@ -195,6 +197,7 @@ def test_public_matrix_and_registry_are_request_local(tmp_path,monkeypatch):
         assert a.post("/agents/matrix",json=p.model_dump(mode="json")).json()["registered"]==3
         assert b.post("/agents/matrix",json={}).json()["registered"]==2
         assert a.post("/agents/matrix",json={},headers={"origin":"https://other.example"}).status_code==403
+        approve_profile(a, p)
         assert a.post("/policy/evaluate",json={"scenario":"safe","profile":p.model_dump(mode="json")}).json()["verdict"]=="block"
         execute.assert_not_called()
     assert len(a.get("/events").json())==1 and b.get("/events").json()==[]

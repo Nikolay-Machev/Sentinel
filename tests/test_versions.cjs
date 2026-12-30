@@ -55,3 +55,13 @@ test("failed storage write does not mutate old journal or claim persistence",()=
   assert.throws(()=>V.write({getItem:()=>raw,setItem(){throw new Error("Quota exceeded");}},raw,next,normalize),/Quota exceeded/);
   assert.equal(V.head(j).version,1);assert.equal(V.head(V.parse(raw,normalize)).version,1);
 });
+
+test("server synchronization retains old local snapshot without claiming an approval",()=>{
+  const first=V.first({name:"Legacy"});
+  const synced=V.sync(first,{name:"Server"},"profile-0123456789abcdef");
+  assert.equal(synced.entries.length,2);
+  assert.equal(V.head(synced).source,"sync");
+  assert.equal(V.head(synced).review,null);
+  assert.equal(synced.entries[0].profile.name,"Legacy");
+  assert.deepEqual(V.parse(JSON.stringify(synced),p=>p),synced);
+});

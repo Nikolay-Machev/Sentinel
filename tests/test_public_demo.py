@@ -1,4 +1,5 @@
 """Regression tests for anonymous public-mode isolation and connector boundaries."""
+from tests.helpers import approve_profile
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -75,6 +76,7 @@ def test_public_sessions_isolate_private_and_other_visitors(tmp_path, monkeypatc
          patch("sentinel.tools.read_main_branch") as branch:
         assert a.post("/policy/validate", json=profile).status_code == 200
         assert a.get("/events").json() == []
+        approve_profile(a, profile)
         response = a.post("/assess", json=profile)
         assert response.status_code == 200, response.text
         current = response.json()

@@ -1,4 +1,5 @@
 """Policy configuration is scoped, restrictive, and auditable."""
+from tests.helpers import approve_profile
 from unittest.mock import patch
 
 from tests.helpers import private_client
@@ -21,6 +22,7 @@ def test_configured_review_and_block_do_not_execute(tmp_path, monkeypatch):
     client, g = client_for(tmp_path, monkeypatch)
     with patch("sentinel.gateway.execute") as execute:
         for verdict in ("review", "block"):
+            approve_profile(client, {"github_read": verdict})
             response = client.post("/policy/evaluate", json={
                 "scenario": "github", "profile": {"github_read": verdict},
             })
@@ -40,7 +42,9 @@ def test_configured_review_and_block_do_not_execute(tmp_path, monkeypatch):
 
 def test_profiles_independent_and_review_audited(tmp_path, monkeypatch):
     client, g = client_for(tmp_path, monkeypatch)
+    approve_profile(client, {"document_read":"review"})
     review = client.post("/policy/evaluate", json={"scenario": "safe", "profile":{"document_read":"review"}}).json()
+    approve_profile(client, {})
     allow = client.post("/policy/evaluate", json={"scenario":"safe","profile":{"document_read":"allow"}}).json()
     assert review["verdict"] == "review" and not review["executed"]
     assert allow["verdict"] == "allow" and allow["executed"]
@@ -100,6 +104,7 @@ def test_disable_live_checks_and_check_all_profile_decisions(tmp_path, monkeypat
                 "document_read":"review","issue_read":"block","github_read":"review",
                 "assessor_repository":"block","assessor_branch":"review"}
     with patch("sentinel.gateway.execute") as execute:
+        approve_profile(client, settings)
         response = client.post("/assess",json=settings)
         execute.assert_not_called()
     assert response.status_code == 200
@@ -121,17 +126,20 @@ def test_strict_branch_verification_and_independent_agent_permissions(tmp_path, 
     branch = {"source":"sprites-custom-api","protected":False}
     with patch("sentinel.tools.read_repository", return_value=repo) as read, \
          patch("sentinel.tools.read_main_branch", return_value=branch) as main:
+        approve_profile(client, {"unprotected_branch":"fail","github_read":"block"})
         report = client.post("/assess",json={"unprotected_branch":"fail","github_read":"block"}).json()
         assert report["counts"]["fail"] == 1
         assert next(c for c in report["checks"] if c["id"]=="branch")["status"]=="fail"
         assert report["live_actions"] == 2
         read.assert_called_once()
         main.assert_called_once()
+        approve_profile(client, {"assessor_repository":"review"})
         withheld=client.post("/assess",json={"assessor_repository":"review"}).json()
         assert withheld["coverage"]=="partial"
         assert withheld["live_actions"]==1
         assert "requires review" in withheld["checks"][0]["detail"]
         assert read.call_count==1 and main.call_count==1
+        approve_profile(client, {"inspect_branch":False})
         skipped = client.post("/assess",json={"inspect_branch":False}).json()
         assert skipped["live_actions"]==1
         assert next(c for c in skipped["checks"] if c["id"]=="branch")["status"]=="skipped"
