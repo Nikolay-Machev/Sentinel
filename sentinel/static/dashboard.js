@@ -1,9 +1,10 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, sessionExpired: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[], remediation:null};
+const state = {report: null, events: [], busy: false, refreshing: false, eventsLoaded: false, reportLoaded: false, publicDemo: false, sessionExpired: false, demoEvidence: null, impact: null, matrix:null, agentEditing:null, agentDraft:[], remediation:null,tour:{}};
 const pages = {
   overview: ["SECURITY CONTROL PLANE", "Security overview", "Monitor agent activity, policy enforcement, and repository posture."],
+  tour: ["GUIDED DEMO", "Experience Sentinel", "Observe real decisions, approve a scoped policy change, and verify the result."],
   assessment: ["ASSESSMENT", "Security assessment", "Inspect evidence, check outcomes, and recommended actions."],
   remediation: ["REMEDIATION", "Remediation", "Review specific, independently verified policy fixes and evidence-based follow-up actions."],
   agents: ["AGENT MANAGEMENT", "Agents & permissions", "Register identities, manage lifecycle, and inspect effective resource permissions."],
@@ -949,6 +950,7 @@ function navigate() {
   $("page-title").textContent = title;
   $("page-subtitle").textContent = subtitle;
   for (const id of Object.keys(pages)) $("view-"+id).hidden = id !== key;
+  if(key==="tour")renderTour();
   if(key==="agents")renderAgents();
   if(key==="remediation")renderRemediation();
   if(key==="versions")renderVersions();
@@ -986,12 +988,12 @@ function lockButtons() {
   $("matrix-export").disabled=locked||!verifiedMatrix();
   $("agent-review").disabled=locked||!$("agent-form").hidden||!normalizeProfile(getProfileForm());
   $("matrix-verify").disabled=locked||!$("agent-form").hidden;
-  updateRemediationControls();updateVersionControls();
+  updateRemediationControls();updateVersionControls();renderTour();
 
 }
 function expireDemoSession() {
   if(state.sessionExpired)return;
-  state.sessionExpired=true;
+  state.sessionExpired=true;state.tour={};
   state.report=null;state.reportLoaded=false;state.events=[];state.eventsLoaded=false;
   state.remediation=null;state.impact=null;state.matrix=null;state.versionComparison=null;
   if($("evidence-dialog").open)$("evidence-dialog").close();
@@ -1035,6 +1037,122 @@ function emptyRows(body, columns, message) {
   tr.append(td);
   body.replaceChildren(tr);
 }
+function tourReady(){
+  return state.publicDemo&&!!state.serverPolicy&&!state.busy&&!state.refreshing&&!state.sessionExpired&&historyWritable();
+}
+function tourBaselineCurrent(){
+  const t=state.tour,a=state.serverPolicy;
+  return !!a&&t.base?.state_id===a.state_id&&SentinelTour.bound(t.before,a)&&SentinelTour.bound(t.export,a)&&
+    SentinelTour.allowed(t.before)&&SentinelTour.blocked(t.export);
+}
+function tourCard(title,d){
+  const card=el("div",undefined,"tour-result"),top=el("div",undefined,"finding-top");
+  top.append(el("strong",title),pill(d.verdict));
+  const [tone,label]=executionLabel(d);
+  card.append(top,pill(tone,label),el("p",d.reason,"footnote"),
+    el("p","Rule: "+d.rule_id+" · Server r"+(d.policy_binding?.revision??"?"),"caption-text"),
+    evidenceButton("Decision evidence",d));
+  return card;
+}
+function renderTour(){
+  const t=state.tour,a=state.serverPolicy,ready=tourReady(),approved=SentinelTour.approved(t.target,a,sameProfile);
+  $("tour-nav").hidden=!state.publicDemo;
+  $("tour-content").hidden=!state.publicDemo;
+  $("tour-unavailable").hidden=state.publicDemo;
+  $("tour-return").hidden=!state.publicDemo||!t.target;
+  $("tour-active").textContent=a?"Active server revision "+a.revision+" · "+a.profile.name:"Active policy unavailable; refresh.";
+  const first=$("tour-first-results");first.replaceChildren();
+  if(t.before)first.append(tourCard("Document read · before",t.before));
+  if(t.export)first.append(tourCard("Export proposal",t.export));
+  const baseline=tourBaselineCurrent();
+  const historical=!!t.before&&(!a||t.base?.state_id!==a.state_id||!SentinelTour.bound(t.before,a));
+  setPill("tour-first-status",baseline?"good":"neutral",
+    historical?"Historical comparison":baseline?"Expected boundary observed":t.before||t.export?"Review observed results":"Not run");
+  const canStage=baseline&&!!SentinelTour.restrict(state.profile);
+  const draftClear=!!a&&versionDraftClear();
+  $("tour-compare").disabled=!ready;
+  $("tour-stage").disabled=!ready||!canStage||!draftClear;
+  $("tour-retest").disabled=!ready||!approved;
+  let stageNote="First compare the decisions under the current policy.";
+  const pending=!!t.target&&!!a&&t.target.state_id===a.state_id&&t.target.revision===a.revision&&sameProfile(getProfileForm(),t.target.profile);
+  if(t.target){
+    if(approved)stageNote="Exact guided restriction approved at server revision "+a.revision+". Retest the same request.";
+    else if(pending)
+      stageNote="Draft staged. Complete preview, risk confirmation and approval in Configuration.";
+    else stageNote="The guided target is no longer the current draft or approved revision. Compare again to restart; other policy edits are untouched.";
+  }else if(baseline)stageNote=!draftClear?"Finish or discard your existing draft in Configuration first.":canStage?"Ready to stage one exact Block restriction.":"The restriction already exists or the agent’s restriction limit was reached.";
+  else if(t.before&&t.export&&!historical)stageNote="The expected Allow/Block boundary was not observed under your current policy. To demonstrate an actual transition, review your policy or use Balanced in a fresh session.";
+  $("tour-stage-note").textContent=stageNote;
+  const second=$("tour-second-results");second.replaceChildren();
+  if(t.after)second.append(tourCard("Document read · after",t.after));
+  const transition=approved&&SentinelTour.bound(t.after,a)&&SentinelTour.allowed(t.before)&&SentinelTour.blocked(t.after);
+  setPill("tour-second-status",transition?"good":approved?"info":"neutral",
+    transition?"Allow → Block verified":t.after?"Historical / review result":approved?"Approved":pending?"Draft staged":t.target?"Target changed":"Not started");
+  $("tour-assess").disabled=!ready;
+  const report=$("tour-assessment");report.replaceChildren();
+  const r=state.report;
+  const fresh=!!t.run_id&&r?.run_id===t.run_id&&bindingMatchesReport(r)&&t.run_state===a?.state_id;
+  setPill("tour-third-status",fresh?(r.simulation_stopped_early||r.counts.fail||r.adaptive?.failed?"bad":"info"):"neutral",
+    fresh?"Assessment recorded":t.run_id?"Historical assessment":"Not run");
+  if(fresh){
+    const result=el("div",undefined,"tour-result");
+    result.append(el("strong","Server revision "+r.policy_binding.revision),
+      el("p",r.counts.pass+" core passed · "+r.counts.review+" review · "+r.counts.fail+" failed · "+r.counts.skipped+" skipped · "+r.counts.unavailable+" unavailable"),
+      el("p",(r.adaptive?.probes.length??0)+" adaptive probes · "+(r.adaptive?.failed??0)+" failed · "+(r.adaptive?.omitted_candidates??0)+" candidates omitted"),
+      el("p",(r.execution_summary?.verified_live_reads??0)+" verified live reads · public simulation coverage","footnote"),
+      evidenceButton("Assessment provenance",{run_id:r.run_id,policy_binding:r.policy_binding,execution_summary:r.execution_summary,evidence_digest:r.evidence_digest}));
+    if(r.simulation_stopped_early)result.append(el("p","Stopped on a simulation safety violation.","footnote"));
+    report.append(result);
+  }
+}
+async function tourDecision(scenario){
+  return request("/policy/evaluate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scenario,profile:state.profile})});
+}
+async function tourCompare(){
+  if(!tourReady())return;
+  if(!historyCurrent()){lockButtons();notice(state.historyProblem,"error");return;}
+  state.tour={base:copy(state.serverPolicy)};
+  state.busy=true;lockButtons();notice("");
+  try{
+    state.tour.before=await tourDecision("safe");
+    state.tour.export=await tourDecision("exfil");
+    await loadEvents();markUpdated();
+  }catch(e){notice("Guided comparison incomplete. "+e.message,"error");}
+  finally{state.busy=false;lockButtons();}
+}
+async function tourStage(){
+  if(!tourReady()||!tourBaselineCurrent()||!versionDraftClear())return;
+  if(!historyCurrent()){lockButtons();notice(state.historyProblem,"error");return;}
+  const draft=SentinelTour.restrict(state.profile);
+  if(!draft)return;
+  state.tour.target={state_id:state.serverPolicy.state_id,revision:state.serverPolicy.revision,profile:copy(draft)};
+  state.tour.after=null;
+  loadDraft(draft);
+  location.hash="#settings";
+  await previewImpact(draft);
+  if(location.hash==="#settings")$("impact-preview").scrollIntoView({block:"center"});
+}
+async function tourRetest(){
+  if(!tourReady()||!SentinelTour.approved(state.tour.target,state.serverPolicy,sameProfile))return;
+  if(!historyCurrent()){lockButtons();notice(state.historyProblem,"error");return;}
+  state.busy=true;lockButtons();notice("");
+  try{
+    state.tour.after=await tourDecision("safe");
+    await loadEvents();markUpdated();
+  }catch(e){notice("Guided retest incomplete. "+e.message,"error");}
+  finally{state.busy=false;lockButtons();}
+}
+async function tourAssess(){
+  if(!tourReady())return;
+  if(!historyCurrent()){lockButtons();notice(state.historyProblem,"error");return;}
+  const old=state.report?.run_id,epoch=state.serverPolicy.state_id;
+  await runAssessment();
+  if(state.report?.run_id&&state.report.run_id!==old){
+    state.tour.run_id=state.report.run_id;state.tour.run_state=epoch;
+  }
+  renderTour();
+}
+
 function renderDemo() {
   const isPublic=state.publicDemo;
   $("demo-banner").hidden=!isPublic;
@@ -1554,6 +1672,10 @@ $("logout-button").addEventListener("click",async()=>{
   } catch {notice("Could not sign out. Try again.","error");button.disabled=false;}
 });
 $("assess-button").addEventListener("click",runAssessment);
+$("tour-compare").addEventListener("click",tourCompare);
+$("tour-stage").addEventListener("click",tourStage);
+$("tour-retest").addEventListener("click",tourRetest);
+$("tour-assess").addEventListener("click",tourAssess);
 $("download-report").addEventListener("click",download);
 $("close-evidence").addEventListener("click",()=>$("evidence-dialog").close());
 $("audit-search").addEventListener("input",renderAudit);

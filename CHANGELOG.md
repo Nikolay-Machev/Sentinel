@@ -11,6 +11,8 @@ Sentinel is a prototype. This summary records the major capabilities of the curr
 
 ## Post-v0.12 hardening
 
+- Guided public walkthrough exercises the real gateway, exact scoped restriction, server approval, retest and adaptive assessment. Displays revision-bound results without granting new access or contacting connectors; adds submission and recording checklist.
+
 - Evidence provenance preserves policy verdict separately from fail-closed gateway outcome and records adapter status, policy revision and assessment run. Classifies verified connector reads separately from attempted requests; versioned checksums and summary validation reject corrupted new evidence while clearly labeling legacy records.
 
 - Server-owned active policy: single-use, expiring revision-bound approval, independent re-verification, explicit risk acknowledgement, atomic private persistence and isolated public-session state. All enforced API calls use the active policy.
