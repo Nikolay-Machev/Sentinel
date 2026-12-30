@@ -15,7 +15,8 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse
 
 from .approval import PolicyState
-from .agent import Assessment
+from .integrity import seal, read_record
+from .agent import Assessment, validate_assessment
 from .models import ActionRequest, Decision, Event
 
 COOKIE = "__Host-sentinel_demo_session"
@@ -102,7 +103,7 @@ class MemoryAudit:
 
     def write(self, request: ActionRequest, decision: Decision) -> None:
         event = Event(timestamp=datetime.now(timezone.utc).isoformat(), request=request, decision=decision)
-        payload = event.model_dump_json().encode("utf-8")
+        payload = seal(event).model_dump_json().encode("utf-8")
         with self._lock:
             # Never retain an individual entry exceeding the total byte budget.
             if len(payload) > MAX_AUDIT_BYTES:
@@ -117,7 +118,7 @@ class MemoryAudit:
         with self._lock:
             entries = list(reversed(self._events))[:max(0, limit)]
         # A caller cannot mutate retained evidence by editing a returned dict.
-        return [json.loads(entry) for entry in entries]
+        return [read_record(entry, Event).model_dump(mode="json") for entry in entries]
 
 
 @dataclass
@@ -136,9 +137,10 @@ class DemoSession:
     @property
     def report(self) -> Assessment | None:
         payload = self._report
-        return Assessment.model_validate_json(payload) if payload else None
+        return validate_assessment(read_record(payload, Assessment)) if payload else None
 
     def save_report(self, report: Assessment) -> bool:
+        validate_assessment(report)
         payload = report.model_dump_json().encode("utf-8")
         if len(payload) > MAX_REPORT_BYTES:
             return False

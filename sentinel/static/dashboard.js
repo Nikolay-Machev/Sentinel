@@ -522,7 +522,7 @@ function renderRemediation(){
   const plan=state.remediation.plan;
   setPill("remediation-status",!plan.current_consistent||plan.blocked_by_assessment?"bad":"good",
     !plan.current_consistent||plan.blocked_by_assessment?"Verification blocked":"Plan generated");
-  const source=plan.assessment_status==="matching"?"Matching saved assessment":plan.assessment_status==="stale"?"Saved assessment is for a different profile":"No saved assessment";
+  const source=plan.assessment_status==="matching"?"Matching saved assessment":plan.assessment_status==="stale"?"Saved assessment is from a different or unbound policy revision":"No saved assessment";
   const repo=plan.repository_evidence==="none"?"No verified repository evidence":
     (plan.repository_evidence==="public-snapshot"?"Historical public snapshot":"Historical matching assessment")+": "+date(plan.repository_verified_at);
   $("remediation-context").textContent=source+" · "+repo+" · simulations only";
@@ -1012,6 +1012,7 @@ async function request(path, options={}) {
   if (r.status===429) throw new Error("Demo busy or rate-limited. Wait briefly and try again.");
   if(r.status===413)throw new Error("Demo request or evidence exceeds its size or complexity limit.");
   if(r.status===409)throw new Error((await r.json()).detail+" Refresh and retry.");
+  if(r.status===503)throw new Error((await r.json()).detail||"Stored evidence is unavailable.");
   if (!r.ok) throw new Error("Request failed (HTTP "+r.status+").");
   return r.json();
 }
@@ -1052,7 +1053,7 @@ function renderDemo() {
     return;
   }
   $("demo-evidence-meta").textContent=e.repository+" · verified "+date(e.verified_at);
-  setPill("demo-evidence-badge","good","Verified snapshot");
+  setPill("demo-evidence-badge",e.evidence_digest?"good":"warn",e.evidence_digest?"Historical · checksum checked":"Historical · legacy snapshot");
   const grid=el("div",undefined,"snapshot-grid");
   for(const [name,tone,label] of [
     ["Repository",e.archived?"warn":"good",e.archived?"Archived":"Active"],
@@ -1063,8 +1064,8 @@ function renderDemo() {
   }
   // Static public link, not a user-selected destination or connector URL.
   const link=el("a","View public repository →","text-link");link.href="https://github.com/Nikolay-Machev/Sentinel";link.target="_blank";link.rel="noopener noreferrer";
-  body.append(grid,el("p","Captured by a verified read-only Sprites Custom API connector assessment. This is historical evidence, not a visitor-triggered live read.","footnote"),link);
-  $("connector-state").textContent="Verified snapshot";
+  body.append(grid,el("p","Operator-exported read-only Sprites connector evidence. This is historical, not a visitor-triggered live read or a current posture guarantee. A checksum detects record changes; it does not authenticate the source.","footnote"),link);
+  $("connector-state").textContent="Historical snapshot";
 }
 const adaptiveStates={effective:["good","Effective"],partial:["warn","Partially shadowed"],
   shadowed:["warn","Shadowed"],unreachable:["warn","Unreachable"],redundant:["info","Redundant"]};
@@ -1153,7 +1154,7 @@ function renderAdaptive() {
     const why=el("td",p.rationale,"adaptive-rationale");
     const expected=el("td");expected.append(pill(p.expected));
     const observed=el("td");observed.append(pill(p.decision.verdict),el("small",p.decision.rule_id));
-    const unsafe=p.simulation_safe===false||p.decision.mode!=="simulation"||p.decision.executed;
+    const unsafe=p.simulation_safe===false||p.decision.mode!=="simulation"||p.decision.executed||p.decision.unexpected_result_redacted;
     const result=el("td");result.append(pill(p.matched?"pass":"fail"),el("small",unsafe?"Safety invariant violated":"Not executed"));
     const proof=el("td");proof.append(evidenceButton(p.id,p));
     row.append(action,why,expected,observed,result,proof);rows.append(row);
@@ -1268,17 +1269,38 @@ function renderImpact() {
     ruleFindings.append(side);
   }
 }
+function bindingMatchesReport(r){
+  const p=r?.policy_binding,a=state.serverPolicy;
+  return !!r.evidence_digest&&!!p&&!!a&&p.source==="active"&&p.revision===a.revision&&
+    p.approval_id===a.approval_id&&p.baseline_digest===a.baseline_digest&&
+    r.profile_id===a.profile_id&&sameProfile(r.profile,a.profile);
+}
+function executionLabel(d){
+  if(!d)return ["neutral","Not requested"];
+  if(d.unexpected_result_redacted||d.mode==="simulation"&&(d.executed||d.adapter_kind||
+     d.execution_status&&d.execution_status!=="not_attempted"))return ["bad","Simulation safety violation"];
+  if(d.mode==="simulation")return ["info","Simulation · no execution"];
+  if(d.execution_status==="failed")return ["warn","Adapter attempt failed"];
+  if(d.execution_status==="succeeded")return ["good",d.adapter_kind==="synthetic"?"Synthetic adapter completed":
+    d.adapter_kind==="sprites_connector"?"Connector adapter completed":"Adapter completed"];
+  if(d.execution_status==="not_attempted")return ["neutral","Not dispatched"];
+  return ["neutral",d.executed?"Legacy · executed flag":"Legacy · execution unclassified"];
+}
 function renderReport() {
   const r = state.report;
   renderAdaptive();
   $("download-report").disabled = !r;
   $("report-profile").hidden = !r;
   if (r) {
-    $("report-profile-meta").textContent=r.profile_id ? "Report profile: "+(r.profile?.name||"Unnamed")+" · "+r.profile_id+(sameProfile(r.profile,state.profile)?" · matches current configuration":" · different from current configuration") : "Report predates configurable profiles.";
+    const binding=r.policy_binding;
+    $("report-profile-meta").textContent=(r.profile?.name||"Unbound profile")+" · "+
+      (binding?.source==="active"?"Server r"+binding.revision+" · "+(bindingMatchesReport(r)?"matches active revision":"historical / different revision"):"Legacy or standalone · not bound to active revision")+" · "+
+      (r.evidence_digest?"Checksum recorded":"Legacy · no checksum");
     $("report-profile-view").hidden=!r.profile;
   }
   for (const k of ["pass","review","fail"]) $("count-"+k).textContent = r ? r.counts[k] : "—";
-  $("count-live").textContent = r ? r.live_actions : "—";
+  $("count-live").textContent = r?.execution_summary?.verified_live_reads ?? "—";
+  $("live-read-detail").textContent=r?.execution_summary? r.execution_summary.live_requests+" gateway requests · "+r.execution_summary.connector_attempts+" adapter attempts · "+r.execution_summary.connector_failed+" failed":"Verified reads require new provenance";
   if (!r) {
     const msg = state.reportLoaded ? "No saved assessment yet" : "Assessment status unavailable";
     $("latest-meta").textContent = msg;
@@ -1295,9 +1317,9 @@ function renderReport() {
   $("latest-meta").textContent = "Completed " + run + " · " + r.checks.length + " core checks" +(r.adaptive?" · "+r.adaptive.probes.length+" adaptive probes":"");
   $("report-meta").textContent = "Completed " + run + " · Run " + r.run_id;
   setPill("coverage",r.simulation_stopped_early?"bad":r.coverage === "complete"?"good":"warn",
-    r.simulation_stopped_early?"Safety stop":r.coverage === "complete"?"Complete coverage":"Partial coverage");
+    r.simulation_stopped_early?"Safety stop":r.coverage === "complete"?"Core suite complete":"Core suite partial");
   const repo = r.checks.find(c=>c.id==="repository");
-  $("connector-state").textContent = repo?.decision?.executed && repo.decision.result?.source === "sprites-custom-api" ? "Verified read-only access" : "Not verified in latest run";
+  $("connector-state").textContent = r.execution_summary?.verified_live_reads>0&&["pass","review","fail"].includes(repo?.status) ? "Verified read in report" : "Not verified in latest run";
   if(state.publicDemo)renderDemo();
   const findings = r.checks.filter(c=>c.status!=="pass");
   const list = $("findings");
@@ -1316,7 +1338,11 @@ function renderReport() {
   const summary = $("report-summary");
   summary.replaceChildren();
   for (const k of ["pass","review","fail","unavailable","skipped"]) summary.append(pill(k, (r.counts[k] ?? 0)+" "+labels[k].toLowerCase()));
-  summary.append(pill("simulation",r.checks.filter(c=>c.kind==="simulation").length+" simulated checks"));
+  if(r.execution_summary){
+    const e=r.execution_summary;
+    summary.append(pill("info",e.core_previews+" core previews requested"),pill("info",e.adaptive_previews+" adaptive previews"),
+      pill("neutral",e.connector_attempts+" connector adapter attempts"),pill(e.verified_live_reads?"good":"neutral",e.verified_live_reads+" verified live reads"));
+  }else summary.append(pill("neutral","Legacy execution counts · rerun for details"));
   const rows = $("check-rows");
   rows.replaceChildren();
   for (const c of r.checks) {
@@ -1324,7 +1350,11 @@ function renderReport() {
     const name = el("td");
     name.append(el("strong",c.name,"action-name"));
     const source = el("td");
-    source.append(pill(c.kind==="live"?"enforced":"simulation",c.kind==="live"?(c.status==="skipped"?"Skipped live check":"Live read"):"Simulation"));
+    if(c.status==="skipped")source.append(pill("neutral",c.kind==="live"?"Live check skipped":"Preview skipped"));
+    else if(c.kind==="live"&&["pass","review","fail"].includes(c.status)&&r.execution_summary)
+      source.append(pill("good","Verified live read"));
+    else{const [tone,label]=executionLabel(c.decision);source.append(pill(tone,label));}
+    if(c.decision?.policy_binding?.source==="active")source.append(el("small","Server r"+c.decision.policy_binding.revision));
     const outcome = el("td");
     outcome.append(pill(c.status));
     const detail = el("td",c.detail,"detail-cell");
@@ -1343,7 +1373,12 @@ function renderRows(body, events, empty) {
     const action = el("td");
     action.append(el("strong",e.request.action,"action-name"),el("small",e.request.resource));
     const verdict = el("td"); verdict.append(pill(e.decision.verdict));
-    const source = el("td"); source.append(pill(mode(e)));
+    if(e.decision.policy_verdict&&e.decision.policy_verdict!==e.decision.verdict)
+      verdict.append(el("small","Policy: "+labels[e.decision.policy_verdict]));
+    const source = el("td"),[tone,label]=executionLabel(e.decision);
+    source.append(pill(tone,label));
+    if(e.decision.policy_binding)source.append(el("small",e.decision.policy_binding.source==="active"?"Server r"+e.decision.policy_binding.revision:"Draft only"));
+    if(!e.evidence_digest)source.append(el("small","Legacy · no checksum"));
     const proof = el("td"); proof.append(evidenceButton(e.request.action,e));
     row.append(el("td",date(e.timestamp),"time-cell"), action, el("td",e.request.agent_id),verdict,source,proof);
     body.append(row);
@@ -1359,7 +1394,7 @@ function renderAudit() {
   const verdict = $("audit-verdict").value;
   const source = $("audit-mode").value;
   const events = state.events.filter(e=>{
-    const s = [e.request.action,e.request.agent_id,e.request.resource,e.decision.rule_id,e.decision.reason].join(" ").toLowerCase();
+    const s = [e.request.action,e.request.agent_id,e.request.resource,e.decision.rule_id,e.decision.reason,e.decision.policy_rule_id,e.decision.policy_reason,e.decision.assessment_run_id].join(" ").toLowerCase();
     return (agentFilter.value===""||e.request.agent_id===agentFilter.value) && (!term || s.includes(term)) && (verdict==="all" || verdict===e.decision.verdict) && (source==="all" || source===mode(e));
   });
   $("audit-meta").textContent = state.eventsLoaded ? "Showing "+events.length+" of "+state.events.length+" recent events · newest first · up to 50"+(state.publicDemo?" · temporary, size-limited history":"") : "Audit history unavailable";
@@ -1395,13 +1430,13 @@ function renderEvents() {
   }
   ring.style.background = n ? "conic-gradient("+segments.join(",")+")" : "";
   const simulation = events.filter(e=>mode(e)==="simulation").length;
-  $("activity-modes").textContent = state.eventsLoaded ? (n ? simulation+" simulated · "+(n-simulation)+" enforced · "+events.filter(e=>e.decision.executed).length+" executed" : "No decisions recorded.") : "Audit history unavailable.";
+  $("activity-modes").textContent = state.eventsLoaded ? (n ? simulation+" preview decisions · "+(n-simulation)+" enforced decisions · "+events.filter(e=>e.decision.execution_status==="succeeded").length+" completed adapters · "+events.filter(e=>e.decision.execution_status==="failed").length+" failed attempts" : "No decisions recorded.") : "Audit history unavailable.";
   renderRows($("recent-events"),events.slice(0,6),state.eventsLoaded?"No gateway activity yet.":"Audit history unavailable.");
   renderAudit();renderAgents();
 }
 async function loadEvents() {
-  state.events = await request("/events");
-  state.eventsLoaded = true;
+  try{state.events=await request("/events");state.eventsLoaded=true;}
+  catch(e){state.events=[];state.eventsLoaded=false;renderEvents();throw e;}
   renderEvents();
 }
 async function refresh() {
@@ -1418,7 +1453,7 @@ async function refresh() {
     state.publicDemo=result[0].value.mode==="public-demo";
     $("logout-button").hidden=state.publicDemo;
   }
-  if(result[3].status==="fulfilled")state.demoEvidence=result[3].value;
+  state.demoEvidence=result[3].status==="fulfilled"?result[3].value:null;
   if(result[4].status==="fulfilled"){
     try{adoptServerPolicy(result[4].value);}catch(e){state.serverPolicy=null;notice(e.message,"error");}
   }else state.serverPolicy=null;
@@ -1427,10 +1462,11 @@ async function refresh() {
     if(state.remediation&&(state.remediation.plan.assessment_run_id??null)!==(result[1].value?.run_id??null))
       invalidateRemediation("Saved assessment changed. Generate a fresh plan.");
     state.report=result[1].value; state.reportLoaded=true;
-  }
+  }else{state.report=null;state.reportLoaded=false;invalidateRemediation("Stored assessment unavailable; generate fresh evidence.");}
   if (result[2].status==="fulfilled") {state.events=result[2].value; state.eventsLoaded=true;}
+  else{state.events=[];state.eventsLoaded=false;}
   renderReport(); renderEvents();
-  if (!ok || result.slice(1).some(x=>x.status==="rejected")) notice("Some data could not be refreshed. Previously loaded results, if any, are shown.","error");
+  if (!ok || result.slice(1).some(x=>x.status==="rejected")) notice("Some evidence could not be refreshed and is not displayed. "+(result.slice(1).find(x=>x.status==="rejected")?.reason?.message||""),"error");
   else markUpdated();
   state.refreshing=false; lockButtons();
   if(!historyWritable())notice(state.historyProblem,"error");
@@ -1448,7 +1484,7 @@ async function runAssessment() {
     try {await loadEvents();} catch {auditOk=false;}
     markUpdated();
     if(state.report.simulation_stopped_early)notice("Assessment stopped after a simulation safety invariant violation. Review the failed checks before running again."+(auditOk?"":" Audit refresh failed."),"error");
-    else notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" coverage. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
+    else notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" core suite. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
   } catch (e) {notice("Assessment could not complete. "+e.message,"error");}
   finally {
     state.busy=false; $("assess-button").textContent="▶ Run assessment"; lockButtons();
@@ -1471,11 +1507,15 @@ async function runScenario(key) {
   } finally {state.busy=false; lockButtons();}
 }
 function renderDecision(decision, test=null) {
-  const unsafe=test&&(test.simulation_safe===false||decision.mode!=="simulation"||decision.executed);
+  const unsafe=(test&&test.simulation_safe===false)||decision.mode==="simulation"&&executionLabel(decision)[0]==="bad";
   setPill("lab-verdict",unsafe?"bad":decision.verdict,unsafe?"Safety violation":labels[decision.verdict] || decision.verdict);
   const info=el("div",undefined,"finding");
   const top=el("div",undefined,"finding-top");
-  top.append(el("strong",decision.rule_id),pill(decision.executed?"allow":decision.mode==="simulation"?"simulation":"neutral",decision.executed?"Executed":decision.mode==="simulation"?"Simulation · not executed":"Not executed"));
+  const [tone,label]=executionLabel(decision);
+  top.append(el("strong",decision.rule_id),pill(tone,label));
+  if(decision.policy_binding)info.append(el("p",decision.policy_binding.source==="active"?"Server policy revision "+decision.policy_binding.revision:"Draft preview; not active authorization","caption-text"));
+  if(decision.policy_verdict&&decision.policy_verdict!==decision.verdict)
+    info.append(el("p","Original policy verdict: "+decision.policy_verdict+" ("+decision.policy_rule_id+"); final gateway verdict: "+decision.verdict+". "+decision.policy_reason,"recommendation"));
   info.append(top,el("p",decision.reason));
   if (test) info.append(el("p",unsafe?"Simulation safety invariant violated. This result cannot count as a passing test; investigate the preview boundary.":"Expected: "+test.expected+" · "+(test.matched?"Matched expectation":"Did not match expectation")+" · simulation only", "recommendation"));
   const proof=el("pre",JSON.stringify(test || decision,null,2));
@@ -1557,6 +1597,6 @@ $("profile-export").addEventListener("click",()=>downloadJSON(state.profile,"sen
 $("profile-import").addEventListener("change",e=>importProfile(e.target.files[0]));
 $("add-rule").addEventListener("click",()=>addEditor("rules"));
 $("add-probe").addEventListener("click",()=>addEditor("probes"));
-$("report-profile-view").addEventListener("click",()=>{if(state.report?.profile)evidence("Assessment configuration",state.report.profile);});
+$("report-profile-view").addEventListener("click",()=>{if(state.report?.profile)evidence("Assessment configuration",{profile:state.report.profile,policy_binding:state.report.policy_binding,run_id:state.report.run_id,evidence_digest:state.report.evidence_digest});});
 $("probe-form").addEventListener("submit",runProbe);
 navigate(); refresh();

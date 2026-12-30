@@ -11,6 +11,8 @@ Sentinel is a prototype. This summary records the major capabilities of the curr
 
 ## Post-v0.12 hardening
 
+- Evidence provenance preserves policy verdict separately from fail-closed gateway outcome and records adapter status, policy revision and assessment run. Classifies verified connector reads separately from attempted requests; versioned checksums and summary validation reject corrupted new evidence while clearly labeling legacy records.
+
 - Server-owned active policy: single-use, expiring revision-bound approval, independent re-verification, explicit risk acknowledgement, atomic private persistence and isolated public-session state. All enforced API calls use the active policy.
 
 - Public sandbox admits sessions only on dashboard navigation, protects active visitors from eviction, and enforces idle/absolute expiry, strict route and origin checks, concurrent work and serialized evidence budgets.

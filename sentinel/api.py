@@ -12,14 +12,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 from .agent import Assessment, SecurityAgent
-from .approval import ActivePolicy, ApprovalConflict, ApproveRequest, ChangeReview, PolicyState, ReviewRequest
+from .approval import ActivePolicy, ApprovalConflict, ApproveRequest, ChangeReview, PolicyState, ReviewRequest, baseline_digest
 from .audit import AuditLog
 from .auth import OperatorSessions, PrivateAuthGuard, PrivateAuthSettings
 from .gateway import Gateway
 from .impact import ImpactRequest, ImpactReport, compare_profiles
 from .demo import DemoSessionStore, PublicDemoGuard, validate_public_origin
 from .demo_evidence import PublicEvidence, load_evidence
-from .models import ActionRequest, Decision, Verdict
+from .models import ActionRequest, Decision, PolicyBinding, Verdict
+from .integrity import EvidenceIntegrityError
 from .matrix import AgentMatrix, build_matrix
 from .policy import PolicyEngine
 from .profiles import PolicyProfile, ProfilePolicy
@@ -99,11 +100,19 @@ class PreviewResult(BaseModel):
     simulation_safe: bool
 
 
-def configured(profile: PolicyProfile, request: Request) -> Gateway:
+def binding_for(active: ActivePolicy | None = None) -> PolicyBinding:
+    return PolicyBinding(source="active" if active else "draft",
+                         baseline_digest=baseline_digest(gateway.policy),
+                         revision=active.revision if active else None,
+                         approval_id=active.approval_id if active else None)
+
+
+def configured(profile: PolicyProfile, request: Request, *, active: ActivePolicy | None = None) -> Gateway:
     # Enforcement callers obtain the profile from the server policy state;
     # synthetic preview callers may supply an arbitrary validated draft.
     audit = request.state.demo_session.audit if PUBLIC_DEMO else gateway.audit
-    return Gateway(ProfilePolicy(gateway.policy, profile), audit, live_enabled=not PUBLIC_DEMO)
+    return Gateway(ProfilePolicy(gateway.policy, profile), audit, live_enabled=not PUBLIC_DEMO,
+                   policy_binding=binding_for(active))
 
 
 def policy_state(request: Request) -> PolicyState:
@@ -115,9 +124,14 @@ async def policy_conflict(request: Request, error: ApprovalConflict):
     return JSONResponse({"detail": str(error)}, status_code=409)
 
 
+@app.exception_handler(EvidenceIntegrityError)
+async def invalid_evidence(request: Request, error: EvidenceIntegrityError):
+    return JSONResponse({"detail": "Stored evidence could not be validated; it was not silently discarded. Review the stored record or run a fresh assessment."}, status_code=503)
+
+
 @app.get("/policy/active", response_model=ActivePolicy)
 def active_policy(request: Request) -> ActivePolicy:
-    return policy_state(request).snapshot()
+    return policy_state(request).snapshot().model_copy(update={"baseline_digest": baseline_digest(gateway.policy)})
 
 
 @app.post("/policy/change-preview", response_model=ChangeReview)
@@ -127,7 +141,7 @@ def change_preview(review: ReviewRequest, request: Request) -> ChangeReview:
 
 @app.post("/policy/approve", response_model=ActivePolicy)
 def approve_policy(approval: ApproveRequest, request: Request) -> ActivePolicy:
-    return policy_state(request).approve(gateway.policy, approval)
+    return policy_state(request).approve(gateway.policy, approval).model_copy(update={"baseline_digest": baseline_digest(gateway.policy)})
 
 
 def report_store() -> ReportStore:
@@ -141,7 +155,8 @@ def assess(request: Request, profile: PolicyProfile | None = None) -> Assessment
     try:
         with policy_state(request).enforce(gateway.policy, profile) as active:
             selected = active.profile
-            report = SecurityAgent(configured(selected, request), selected, live_enabled=not PUBLIC_DEMO).assess()
+            report = SecurityAgent(configured(selected, request, active=active), selected, live_enabled=not PUBLIC_DEMO,
+                                   environment="public-demo" if PUBLIC_DEMO else "private").assess()
             if PUBLIC_DEMO:
                 if not request.state.demo_session.save_report(report):
                     raise HTTPException(status_code=413, detail="Assessment exceeds the demo evidence size limit; use a smaller profile.")
@@ -205,7 +220,8 @@ def remediate(profile: PolicyProfile, request: Request) -> RemediationPlan:
     try:
         report = request.state.demo_session.report if PUBLIC_DEMO else report_store().load()
         snapshot = load_evidence(DEMO_EVIDENCE_PATH) if PUBLIC_DEMO else None
-        return build_plan(gateway.policy, profile, report=report, snapshot=snapshot)
+        return build_plan(gateway.policy, profile, report=report, snapshot=snapshot,
+                          expected_binding=binding_for(policy_state(request).snapshot()))
     finally:
         remediation_lock.release()
 
@@ -215,7 +231,7 @@ def evaluate_scenario(request: ScenarioRequest, http_request: Request) -> Decisi
     action = ActionRequest(agent_id="research-bot", task="Fixed policy lab scenario",
                            **SCENARIOS[request.scenario])
     with policy_state(http_request).enforce(gateway.policy, request.profile) as active:
-        decision = configured(active.profile, http_request).handle(action)
+        decision = configured(active.profile, http_request, active=active).handle(action)
     if PUBLIC_DEMO and action.action not in {"read_document", "list_issues"} and not decision.simulation_safe:
         # The public connector and denied-action scenarios are preview-only.
         # Do not expose unexpected adapter output or present a successful verdict.
@@ -240,7 +256,7 @@ def evaluate(request: ActionRequest, http_request: Request) -> Decision:
     if PUBLIC_DEMO:
         raise HTTPException(status_code=404, detail="Not available in the public demo.")
     with policy_state(http_request).enforce(gateway.policy) as active:
-        return configured(active.profile, http_request).handle(request)
+        return configured(active.profile, http_request, active=active).handle(request)
 
 
 @app.get("/events")

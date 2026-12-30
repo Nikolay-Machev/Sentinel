@@ -101,9 +101,9 @@ def test_adaptive_safety_stop_propagates_to_partial_report(tmp_path, changes):
     # safety stop should make coverage partial.
     with patch.object(g, "preview", side_effect=preview) as spy, \
          patch("sentinel.tools.read_repository", return_value={
-             "source": "sprites-custom-api", "default_branch": "main", "archived": False}), \
+             "source": "sprites-custom-api", "repository": "Nikolay-Machev/Sentinel", "visibility": "public", "default_branch": "main", "archived": False}), \
          patch("sentinel.tools.read_main_branch", return_value={
-             "source": "sprites-custom-api", "protected": True}):
+             "source": "sprites-custom-api", "repository": "Nikolay-Machev/Sentinel", "branch": "main", "protected": True}):
         report = SecurityAgent(g, profile).assess()
     assert spy.call_count == 14
     assert report.counts == {"pass": 15, "review": 0, "fail": 0, "unavailable": 0, "skipped": 0}
@@ -166,6 +166,7 @@ def test_preview_audit_never_contains_unexpected_tool_output(tmp_path):
     execute.assert_not_called()
     assert not decision.simulation_safe
     assert g.audit.recent()[0]["decision"]["result"] is None
+    assert g.audit.recent()[0]["decision"]["unexpected_result_redacted"] is True
     assert "fixture-output" not in g.audit.path.read_text()
 
 

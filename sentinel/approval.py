@@ -61,6 +61,7 @@ class ActivePolicy(BaseModel):
     revision: int
     profile: PolicyProfile
     profile_id: str
+    baseline_digest: str | None = None
     approved_at: str | None = None
     approval_id: str | None = None
 

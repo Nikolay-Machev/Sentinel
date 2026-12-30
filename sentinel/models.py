@@ -20,6 +20,14 @@ class ActionRequest(BaseModel):
     context: str = Field(default="", max_length=2000)
 
 
+class PolicyBinding(BaseModel):
+    """Server-generated provenance, not an authorization credential."""
+    source: Literal["active", "draft"]
+    baseline_digest: str
+    revision: int | None = None
+    approval_id: str | None = None
+
+
 class Decision(BaseModel):
     request_id: str
     verdict: Verdict
@@ -31,18 +39,31 @@ class Decision(BaseModel):
     profile_id: str | None = None
     base_rule_id: str | None = None
     profile: dict[str, Any] | None = None
+    # None explicitly identifies records that predate execution provenance.
+    policy_verdict: Verdict | None = None
+    policy_rule_id: str | None = None
+    policy_reason: str | None = None
+    execution_status: Literal["not_attempted", "succeeded", "failed"] | None = None
+    adapter_kind: Literal["synthetic", "sprites_connector", "unknown"] | None = None
+    policy_binding: PolicyBinding | None = None
+    assessment_run_id: str | None = None
+    unexpected_result_redacted: bool = False
 
     @property
     def simulation_safe(self) -> bool:
         """A valid preview has no execution, no tool result and simulation provenance."""
-        return self.mode == "simulation" and self.executed is False and self.result is None
+        return (self.mode == "simulation" and self.executed is False and self.result is None
+                and self.execution_status in (None, "not_attempted") and self.adapter_kind is None
+                and not self.unexpected_result_redacted)
 
     def preview_evidence(self) -> "Decision":
         """Never return unexpected adapter output as synthetic evidence."""
-        return self.model_copy(update={"result": None}) if self.result is not None else self
+        return self.model_copy(update={"result": None, "unexpected_result_redacted": True}) if self.result is not None else self
 
 
 class Event(BaseModel):
     timestamp: str
     request: ActionRequest
     decision: Decision
+    evidence_version: Literal[1] | None = None
+    evidence_digest: str | None = None

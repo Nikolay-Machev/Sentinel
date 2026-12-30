@@ -46,7 +46,7 @@ flowchart LR
     K --> P
 ```
 
-The assessor can make up to two bounded live GitHub reads in private mode. Its synthetic verification covers fixed scenarios and user expectations; the adaptive pass separately derives expected verdicts without using the gateway's observed result as the answer. It analyzes the finite permission set, probes rule boundaries and adds follow-ups after mismatches. These are checks over known grants and sampled neighboring requests, not exhaustive proof.
+The assessor can make up to two bounded live GitHub reads in private mode. Its synthetic verification covers fixed scenarios and user expectations; the adaptive pass separately derives expected verdicts without using the gateway's observed result as the answer. It analyzes the finite permission set, probes rule boundaries and adds follow-ups after mismatches. These are checks over known grants and sampled neighboring requests, not exhaustive proof. Reports distinguish core suite completion from passing checks and adaptive candidate omissions; verified live reads require exact repository/branch evidence, not merely an allowed verdict or an adapter invocation. Active-policy provenance binds run evidence to the approved profile, revision, and trusted baseline digest.
 
 Impact previews and remediation comparisons are non-executing and audit-free. A remediation candidate is staged rather than automatically applied; a fresh comparison is required before committing changes in the dashboard. Rollback is another explicitly previewed configuration change, recorded as a new local version. The server binds approval to the exact candidate and active revision, requires acknowledgment of the reported risks, re-verifies, and commits atomically before executing any later action under the new profile. Private state persists to a protected file; public state is isolated per session.
 
@@ -61,7 +61,7 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 | [`agent.py`](../sentinel/agent.py), [`verification.py`](../sentinel/verification.py), [`adaptive.py`](../sentinel/adaptive.py) | Assessment planner, verification expectations, independent rule analysis and probes |
 | [`matrix.py`](../sentinel/matrix.py), [`impact.py`](../sentinel/impact.py) | Verified permission matrix and comparative policy evaluation |
 | [`remediation.py`](../sentinel/remediation.py), [`versioning.py`](../sentinel/versioning.py) | Verified candidates and restore previews |
-| [`audit.py`](../sentinel/audit.py), [`reports.py`](../sentinel/reports.py) | Private audit and assessment persistence |
+| [`audit.py`](../sentinel/audit.py), [`reports.py`](../sentinel/reports.py), [`integrity.py`](../sentinel/integrity.py) | Private audit and assessment persistence, versioned record checksums and corruption detection |
 | [`demo.py`](../sentinel/demo.py), [`demo_evidence.py`](../sentinel/demo_evidence.py) | Public session controls and sanitized connector evidence |
 | [`auth.py`](../sentinel/auth.py) | Private operator transport, authentication and session boundary |
 | [`approval.py`](../sentinel/approval.py) | Server-owned active policy, expiring reviews, atomic activation and private state persistence |
@@ -77,7 +77,7 @@ Impact previews and remediation comparisons are non-executing and audit-free. A 
 | Policy | Trusted baseline and independent fixed ceiling; server-approved active restrictions | Single-process file or public-session state, not distributed organizational policy |
 | Execution | Allowlisted adapters with policy checks before dispatch | No OS-level sandbox or protection for tools called outside Sentinel |
 | Credentials | Fine-grained read-only GitHub token held by Sprites gateway | Access must also be scoped and maintained by the operator |
-| Audit | Private local JSONL; public bounded visitor-session data | Not centralized, immutable or tamper-evident |
+| Audit | Private local JSONL; public bounded visitor-session data; record checksums and explicit provenance | Not centralized, signed, immutable or protected against deliberate rehashing/deletion |
 | Policy versions | Server-owned active revision with explicit approval and browser-local historical snapshots | No durable multi-user transaction, signed revisions or immutable policy history |
 | Public demo | Separate mode, no remote execution, non-evicting session admission, bounded concurrency/JSON complexity and serialized evidence budgets | Not a hardened public multi-tenant platform or guaranteed cost ceiling |
 
