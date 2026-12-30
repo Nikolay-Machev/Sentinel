@@ -12,7 +12,7 @@ Use these descriptions after verifying the final deployment.
 | What it does | Sentinel is an autonomous AI-agent security control plane prototype that evaluates proposed tool actions before dispatch, blocks undelegated or risky operations, and independently verifies the active policy through adaptive synthetic probes. It also checks GitHub repository posture through a read-only Sprites connector and requires explicit approval for policy changes. |
 | Connector | Fly.io Sprites Custom API connector to the GitHub REST API (read-only fine-grained credentials scoped to the Sentinel repository). |
 | Code | https://github.com/Nikolay-Machev/Sentinel |
-| Demo | https://sentinel-gateway-caont.sprites.app — confirm accessibility and the deployed revision before submitting. |
+| Demo | https://http--sentinel-gateway--default--nikolay-machev.sprites.app — verified December 29, 2026; deployed application revision [`7fe00cb`](https://github.com/Nikolay-Machev/Sentinel/commit/7fe00cb90d56c2d5a980676ac01bda79b3844283). |
 | Social post | Add the URL of your own post tagging @flydotio after publication. |
 
 For the optional judges' note: Sentinel uses one Sprite for its FastAPI gateway, autonomous assessor and dashboard. The Sprites gateway mediates credentials; Sentinel enforces a separate code-owned delegation ceiling and server-approved policy. Public visitors can exercise actual local policy decisions and synthetic verification in isolated sessions, without receiving connector credentials or issuing real external calls. The historical connector snapshot comes from a private operator assessment. No external model inference is required. The prototype protects actions routed through its gateway; it is not a general-purpose sandbox or production workload-identity service.
@@ -37,15 +37,14 @@ Only describe outcomes actually observed; if the before/after sequence differs, 
 
 This checklist is intentionally not an automated provisioning command. Complete it on the existing Sprite when its owner has authorized hosting usage.
 
-- [ ] Merge the final PR, verify the exact main commit and green CI; record that commit in release notes.
-- [ ] While the Sprite endpoint is private, deploy that revision using the existing service. Preserve protected policy/evidence files, check startup and confirm the authenticated operator workflow.
-- [ ] Verify the private server's active policy; approve Balanced if necessary using the normal review flow. Run a new private assessment and confirm two verified connector reads, expected repository/default branch, execution status, policy revision and checksum. Investigate any failure rather than labeling an attempted request as a verified read.
-- [ ] Export a new sanitized snapshot using the [safe deployment sequence](deployment.md#safe-deployment-sequence), pointing to the actual configured report and snapshot paths. Never copy private logs or reports into a publicly served directory.
-- [ ] Change to the restricted public-demo configuration with the exact HTTPS origin, remove private credentials and connector URL from the public process, and keep the endpoint private while checking the mode and public restrictions.
-- [ ] Confirm the public endpoint has a valid snapshot, no arbitrary execution/management routes and no real connector dispatch. Ensure hosting credits and billing limits are acceptable before making the URL public.
-- [ ] In a fresh anonymous browser: verify the page loads without JavaScript errors; complete the guided tour (Allow/Block, explicit preview/approval, Allow-to-Block retest and fresh report). Check the revision and evidence modal. Reload and confirm the active visitor policy persists but walkthrough progress resets.
-- [ ] In a different browser profile, verify a fresh Balanced revision, empty audit and no previous visitor report. Check mobile layout, keyboard navigation, and clear handling of rate limits/session expiry.
-- [ ] Verify the GitHub read preview cannot execute and the exported assessment correctly states zero verified live reads. Confirm the historical snapshot retains its operator timestamp.
+- [x] Merge the final application PR and verify the exact deployed main commit (`7fe00cb`) and [green CI](https://github.com/Nikolay-Machev/Sentinel/actions/runs/52658357275).
+- [x] While the Sprite endpoint is private, stage the new revision, preserve the existing checkout and copied protected data, verify startup and reject unauthenticated operator access.
+- [x] Run a fresh authenticated private assessment: 14 passed, 1 review (branch protection indicator), 0 failed; two verified read-only connector reads, zero connector failures.
+- [x] Export a new sanitized snapshot using the [safe deployment sequence](deployment.md#safe-deployment-sequence). The public dashboard displays its historical timestamp separately from public simulations.
+- [x] Register the restricted public-demo service with the canonical HTTPS origin, remove private credentials and connector URL from the public process, and verify the service while its URL remains private.
+- [x] Verify public sandbox isolation using two independent session cookies, blocked private endpoints, simulated GitHub reads and no live connector execution; confirm the public HTTPS health check and dashboard.
+- [x] Complete the main guided tour in an anonymous desktop browser: Allow/Block comparison, server-reviewed one-resource restriction, explicit approval, revision 2, Allow-to-Block retest and a new assessment (13 core passed, 2 remote checks skipped, 12 adaptive probes, zero failures, zero verified live reads).
+- [ ] Optional further UX verification: evidence modals, reload and session-expiry behavior, browser console, mobile layout and keyboard navigation. Recheck the public URL before submission.
 - [ ] Tag or update the final Hackmas release only after confirming the deployed commit. Record the video, publish your post tagging @flydotio, verify all public links as a signed-out visitor, and submit the form.
 - [ ] Monitor hosting usage throughout judging. Disable public access and suspend the Sprite after it is no longer needed. Do not assume a free trial, on-demand sleep or rate limits guarantee zero cost.
 
