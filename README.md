@@ -82,7 +82,7 @@ This integration is central to the demo: **Sprites mediates credential access, w
 
 The guided path starts from the Balanced default in a fresh visitor session and requires six POST requests (three heavier operations), within the normal session budget. For the longer walkthrough with agent inventory, remediation and rollback, see the [demo guide](docs/demo.md). For recording and submission preparation see the [submission checklist](docs/submission.md).
 
-**Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://sentinel-gateway-caont.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below needs no external credentials; generate a local operator token.
+**Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://http--sentinel-gateway--default--nikolay-machev.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below needs no external credentials; generate a local operator token.
 
 ## Quick start
 
@@ -122,14 +122,15 @@ node --test tests/test_*.cjs
 
 Both suites run in [GitHub Actions](https://github.com/Nikolay-Machev/Sentinel/actions/workflows/tests.yml).
 
-The final validation of [v0.12 (62b4722)](https://github.com/Nikolay-Machev/Sentinel/commit/62b4722d02c19eccc5d8d03e3509eef9f804dc99) recorded:
+The consolidated Hackmas application revision [`7fe00cb`](https://github.com/Nikolay-Machev/Sentinel/commit/7fe00cb90d56c2d5a980676ac01bda79b3844283) was deployed to the existing Sprite and verified on December 29, 2026 (Pacific time).
 
 | Validation | Result |
 | --- | --- |
-| Automated Python and Node tests | 114 passed (106 Python, 8 Node) |
-| Private Sprite assessment | 14 pass, 1 review, 0 fail; two read-only connector actions executed |
-| Adaptive probes in the verified assessment | 12 checked; no verdict mismatch |
-| Public-mode assessment smoke test | 13 pass, 2 live checks skipped; no live connector execution |
+| GitHub Actions | [Merged revision test workflow passed](https://github.com/Nikolay-Machev/Sentinel/actions/runs/52658357275) |
+| Private Sprite assessment | 14 pass, 1 review, 0 fail; two verified read-only connector actions, zero connector failures |
+| Public sandbox integration checks | Independent sessions, blocked private endpoints, no remote dispatch; all checks passed |
+| Guided browser walkthrough | Allow → Block verified after explicit approval of a single-resource restriction (revision 2); all 18 outside-ceiling impact probes blocked |
+| Post-change public assessment | 13 core passed, 2 remote checks skipped, 0 failed; 12 adaptive probes, 0 failed; 0 verified live reads |
 
 The private assessment flagged the default branch protection indicator for review. These are historical results for the verified build, not a live feed or a guarantee of complete security. Public visitors work with synthetic inputs and a sanitized, timestamped snapshot of the private connector assessment.
 
