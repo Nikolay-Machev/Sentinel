@@ -12,8 +12,8 @@ Use these descriptions after verifying the final deployment.
 | What it does | Sentinel is an autonomous AI-agent security control plane prototype that evaluates proposed tool actions before dispatch, blocks undelegated or risky operations, and independently verifies the active policy through adaptive synthetic probes. It also checks GitHub repository posture through a read-only Sprites connector and requires explicit approval for policy changes. |
 | Connector | Fly.io Sprites Custom API connector to the GitHub REST API (read-only fine-grained credentials scoped to the Sentinel repository). |
 | Code | https://github.com/Nikolay-Machev/Sentinel |
-| Demo | https://http--sentinel-gateway--default--nikolay-machev.sprites.app — verified December 29, 2026; deployed application revision [`7fe00cb`](https://github.com/Nikolay-Machev/Sentinel/commit/7fe00cb90d56c2d5a980676ac01bda79b3844283). |
-| Social post | Add the URL of your own post tagging @flydotio after publication. |
+| Demo | https://http--sentinel-gateway--default--nikolay-machev.sprites.app — verified December 31, 2026; last verified deployed application revision [`f16a739`](https://github.com/Nikolay-Machev/Sentinel/commit/f16a739f1bdf354de478a3c22824a70032b21573). |
+| Social post | [Hackmas submission post](https://www.linkedin.com/feed/update/urn:li:activity:7544218876314550272/). |
 
 For the optional judges' note: Sentinel uses one Sprite for its FastAPI gateway, autonomous assessor and dashboard. The Sprites gateway mediates credentials; Sentinel enforces a separate code-owned delegation ceiling and server-approved policy. Public visitors can exercise actual local policy decisions and synthetic verification in isolated sessions, without receiving connector credentials or issuing real external calls. The historical connector snapshot comes from a private operator assessment. No external model inference is required. The prototype protects actions routed through its gateway; it is not a general-purpose sandbox or production workload-identity service.
 
@@ -37,14 +37,15 @@ Only describe outcomes actually observed; if the before/after sequence differs, 
 
 This checklist is intentionally not an automated provisioning command. Complete it on the existing Sprite when its owner has authorized hosting usage.
 
-- [x] Merge the final application PR and verify the exact deployed main commit (`7fe00cb`) and [green CI](https://github.com/Nikolay-Machev/Sentinel/actions/runs/52658357275).
-- [x] While the Sprite endpoint is private, stage the new revision, preserve the existing checkout and copied protected data, verify startup and reject unauthenticated operator access.
-- [x] Run a fresh authenticated private assessment: 14 passed, 1 review (branch protection indicator), 0 failed; two verified read-only connector reads, zero connector failures.
+- [x] Merge the final application PR and verify the exact deployed main commit (`f16a739`) and [green CI](https://github.com/Nikolay-Machev/Sentinel/actions/runs/53036199182).
+- [x] Stage the new revision in a separate checkout, preserve the prior release, and test private startup and unauthenticated operator access on loopback.
+- [x] Run a fresh authenticated private assessment: 15 passed, 0 review, 0 failed; two verified read-only connector reads, zero connector failures; GitHub reported main protected.
 - [x] Export a new sanitized snapshot using the [safe deployment sequence](deployment.md#safe-deployment-sequence). The public dashboard displays its historical timestamp separately from public simulations.
-- [x] Register the restricted public-demo service with the canonical HTTPS origin, remove private credentials and connector URL from the public process, and verify the service while its URL remains private.
-- [x] Verify public sandbox isolation using two independent session cookies, blocked private endpoints, simulated GitHub reads and no live connector execution; confirm the public HTTPS health check and dashboard.
+- [x] Register the restricted public-demo service with the canonical HTTPS origin, remove private credentials and connector URL from the public process, and confirm its public-demo health response.
+- [x] Verify public sandbox isolation in integration tests (two independent sessions, blocked private endpoints, preview-only GitHub reads, no live connector execution); confirm the public HTTPS health check and dashboard.
 - [x] Complete the main guided tour in an anonymous desktop browser: Allow/Block comparison, server-reviewed one-resource restriction, explicit approval, revision 2, Allow-to-Block retest and a new assessment (13 core passed, 2 remote checks skipped, 12 adaptive probes, zero failures, zero verified live reads).
-- [ ] Optional further UX verification: evidence modals, reload and session-expiry behavior, browser console, mobile layout and keyboard navigation. Recheck the public URL before submission.
-- [ ] Tag or update the final Hackmas release only after confirming the deployed commit. Record the video, publish your post tagging @flydotio, verify all public links as a signed-out visitor, and submit the form.
+- [ ] Optional further UX verification: evidence modals, reload and session-expiry behavior, browser console, mobile layout and keyboard navigation. Recheck the public URL after any deployment.
+- [x] Record the video, publish the social post, and submit the Hackmas form.
+- [ ] Update the release tag or notes if desired, only after verifying any later deployed revision.
 - [ ] Monitor hosting usage throughout judging. Disable public access and suspend the Sprite after it is no longer needed. Do not assume a free trial, on-demand sleep or rate limits guarantee zero cost.
 

@@ -276,3 +276,6 @@ dialog pre {margin:16px;max-height:65vh}
 .tour-review .impact-warnings{padding:0}
 .tour-review .toggle-row{margin:0}
 #page-title:focus-visible{outline:2px solid var(--accent);outline-offset:5px}
+
+/* Historical dates are labels, not live numeric counters. */
+.metric-value.metric-date {font-size:clamp(19px,2vw,25px);letter-spacing:-.5px;line-height:1.2;margin-top:10px}
