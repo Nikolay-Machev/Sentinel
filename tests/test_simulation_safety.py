@@ -185,3 +185,26 @@ def test_public_github_scenario_rejects_unsafe_preview(tmp_path, monkeypatch, ch
     execute.assert_not_called()
     assert response.status_code == 500
     assert response.json() == {"detail": "Simulation safety invariant violated."}
+
+
+@pytest.mark.parametrize("changes", [
+    {"mode": "simulation"},
+    {"executed": True, "execution_status": "succeeded", "adapter_kind": "unknown"},
+    {"result": {"unexpected": "fixture-output"}},
+    {"verdict": Verdict.ALLOW},
+])
+def test_public_export_scenario_rejects_unsafe_enforcement(tmp_path, monkeypatch, changes):
+    g = gateway(tmp_path, PolicyProfile())
+    g.live_enabled = False
+    monkeypatch.setattr(api, "PUBLIC_DEMO", True)
+    monkeypatch.setattr(api, "PUBLIC_ORIGIN", "https://testserver")
+    monkeypatch.setattr(api, "demo_store", DemoSessionStore())
+    decision = Decision(request_id="fixture", verdict=Verdict.BLOCK, rule_id="deny-exfiltration",
+                        reason="Denied", mode="enforced", policy_verdict=Verdict.BLOCK,
+                        execution_status="not_attempted").model_copy(update=changes)
+    with patch.object(api, "configured", return_value=g), patch.object(g, "handle", return_value=decision), \
+         patch("sentinel.gateway.execute") as execute:
+        response = public_client(api.app).post("/policy/evaluate", json={"scenario": "exfil"})
+    execute.assert_not_called()
+    assert response.status_code == 500
+    assert "fixture-output" not in response.text

@@ -35,7 +35,7 @@ def test_guided_demo_uses_real_policy_and_stays_within_visitor_budget(tmp_path, 
         assert before["adapter_kind"] == "synthetic" and before["execution_status"] == "succeeded"
         export = decision("exfil", initial["profile"])
         assert export["verdict"] == "block" and not export["executed"]
-        assert export["execution_status"] == "not_attempted"
+        assert export["execution_status"] == "not_attempted" and export["mode"] == "enforced"
         agent = next(a for a in draft["agents"] if a["agent_id"] == "research-bot")
         agent["restrictions"].append({"action": "read_document", "resource": "docs/research-notes", "verdict": "block"})
         review = post("/policy/change-preview", binding | {"proposed": draft})

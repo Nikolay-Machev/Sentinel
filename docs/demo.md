@@ -6,10 +6,10 @@ Use only synthetic inputs in the public demo. If a temporary visitor session exp
 
 ## Fast path for judges: Guided demo
 
-Start in a fresh public visitor session with the default Balanced profile. Open **Guided demo** from the sidebar or public sandbox banner.
+Start in a fresh public visitor session with the default Balanced profile. The public dashboard opens directly on **Guided demo** unless you follow a specific page link. Your first action starts an isolated session.
 
 1. **Compare decisions:** inspect the actual Allow and synthetic execution for the approved document read, and Block without execution for the external export proposal.
-2. **Stage restriction & preview:** the editor stages only a Block for `research-bot / read_document / docs/research-notes` and requests a normal server-side impact comparison. Review the changes and warnings, explicitly confirm, and apply. Return to Guided demo and choose **Retest document read**. The same request should now be blocked without adapter dispatch. The tour does not reset other policy edits, skip approval or grant permissions.
+2. **Stage restriction & preview:** the editor stages only a Block for `research-bot / read_document / docs/research-notes` and requests a normal server-side impact comparison. Review the impact and warnings in the guided demo, explicitly confirm, and select **Apply restriction**. Then choose **Retest document read**. The complete comparison is also available in Configuration. The same request should now be blocked without adapter dispatch. The tour does not reset other policy edits, skip approval or grant permissions.
 3. **Run autonomous assessment:** inspect the core and adaptive results, revision binding and audit evidence. In public mode live reads are skipped. The historical connector snapshot on Overview records a separate, authorized private assessment.
 
 The fast path uses six POSTs, three of which are heavy. Progress is held in the current page, not a separate authority; reload resets only the walkthrough display, not the approved server policy. A restriction is counted as approved only for the exact next revision in the same visitor session. If your existing policy already blocks or reviews the document, the guide reports the observed verdict instead of claiming an Allow-to-Block transition.

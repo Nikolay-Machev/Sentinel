@@ -7,11 +7,11 @@
 
 AI agents can act on repositories, internal documents and external services. Prompt instructions alone do not enforce which actions they may take. Sentinel places a deterministic policy gateway between a requesting agent and its tools, so a proposed action is authorized, blocked or flagged for review **before** an adapter can execute it.
 
-Built for Fly.io Hackmas as a small, working step toward centrally managed, distributed AI agent security.
+Built for Fly.io Hackmas as a working proof of concept for centrally managed AI agent security.
 
-## Dashboard preview
+![Sentinel guided walkthrough](docs/images/guided-demo.gif)
 
-![Sentinel security overview showing the public sandbox, verified GitHub connector evidence, navigation, and assessment controls](docs/images/security-overview.png)
+**[Try the public interactive demo on Fly.io Sprites →](https://http--sentinel-gateway--default--nikolay-machev.sprites.app)** · No account required. Public visitors run synthetic checks; the connector evidence is a historical snapshot.
 
 ## How it works
 
@@ -77,10 +77,10 @@ This integration is central to the demo: **Sprites mediates credential access, w
 **Guided walkthrough (about two minutes):**
 
 1. In the public sandbox, open **Guided demo** and compare an authorized synthetic document read with a prohibited data-export proposal. Inspect the actual verdict, rule and execution outcome.
-2. Stage the narrow research-notes restriction. In **Configuration**, review the server-generated impact comparison, acknowledge the listed risks, and apply the exact reviewed draft. Return to Guided demo and retest the same request.
+2. Stage the narrow research-notes restriction. Review the server-generated impact summary and listed risks in the guided demo, explicitly accept them, and apply the exact reviewed draft. Retest the same request; inspect the full comparison in Configuration if desired.
 3. Run the autonomous assessment and inspect the current policy's adaptive probes, execution evidence and audit decisions. The public report explicitly skips live connector reads; the genuine historical Sprites connector snapshot is on Overview.
 
-The guided path starts from the Balanced default in a fresh visitor session and requires six POST requests (three heavier operations), within the normal session budget. For the longer walkthrough with agent inventory, remediation and rollback, see the [demo guide](docs/demo.md). For recording and submission preparation see the [submission checklist](docs/submission.md).
+The public dashboard opens on the guided demo. Session capacity is allocated on the first action, not on passive page views. The guided path starts from the Balanced default in a fresh visitor session and requires six POST requests (three heavier operations), within the normal session budget. For the longer walkthrough with agent inventory, remediation and rollback, see the [demo guide](docs/demo.md). For recording and submission preparation see the [submission checklist](docs/submission.md).
 
 **Hosted demo:** [Launch Sentinel on Fly.io Sprites](https://http--sentinel-gateway--default--nikolay-machev.sprites.app). The demo runs in restricted public mode, with synthetic visitor assessments and a verified historical connector snapshot. The Sprite wakes on demand and may become unavailable if its hosting allowance or trial expires. The local demo below needs no external credentials; generate a local operator token.
 

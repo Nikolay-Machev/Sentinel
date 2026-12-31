@@ -5,10 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Sentinel · Security control plane</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=0.12.3">
+  <meta name="description" content="Sentinel evaluates AI agent actions against configurable security policies and verifies the results. Explore the public Hackmas sandbox.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Sentinel · AI agent security">
+  <meta property="og:description" content="Explore policy enforcement, scoped approvals and autonomous verification in the interactive Sentinel sandbox.">
+  <meta property="og:image" content="__SENTINEL_PUBLIC_ORIGIN__/static/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/dashboard.css?v=0.12.4">
   <script src="/static/versions.js?v=0.12" defer></script>
-  <script src="/static/tour.js?v=0.12.3" defer></script>
-  <script src="/static/dashboard.js?v=0.12.3" defer></script>
+  <script src="/static/tour.js?v=0.12.4" defer></script>
+  <script src="/static/dashboard.js?v=0.12.4" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -44,7 +51,7 @@
     </header>
     <div class="content">
       <div class="page-head">
-        <div><p class="eyebrow" id="page-eyebrow">SECURITY CONTROL PLANE</p><h1 id="page-title">Security overview</h1><p class="subtitle" id="page-subtitle">Monitor agent activity, policy enforcement, and repository posture.</p></div>
+        <div><p class="eyebrow" id="page-eyebrow">SECURITY CONTROL PLANE</p><h1 id="page-title" tabindex="-1">Security overview</h1><p class="subtitle" id="page-subtitle">Monitor agent activity, policy enforcement, and repository posture.</p></div>
         <button type="button" class="primary" id="assess-button"><span aria-hidden="true">▶</span> Run assessment</button>
       </div>
       <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
@@ -105,9 +112,17 @@
           <article class="panel tour-step">
             <div class="panel-header"><div><h2>2. Restrict a single resource</h2><p>Change research-bot’s access to the synthetic research notes without expanding any permissions.</p></div><span id="tour-second-status" class="pill neutral">Not started</span></div>
             <div class="config-body">
-              <p class="footnote">Stage a draft and inspect its server-verified impact in Configuration. You must explicitly accept the listed risks and apply it there. Return here to retest.</p>
-              <div class="compact-actions"><button type="button" class="primary" id="tour-stage">Stage restriction &amp; preview</button><a href="#settings" class="text-link">Open Configuration →</a><button type="button" class="secondary" id="tour-retest">Retest document read</button></div>
+              <p class="footnote">Preview one exact restriction, review its impact and risks, then approve it here and retest the same request.</p>
+              <div class="compact-actions"><button type="button" class="primary" id="tour-stage">Stage restriction &amp; preview</button><a href="#settings" class="text-link">Full configuration →</a><button type="button" class="secondary" id="tour-retest">Retest document read</button></div>
               <p id="tour-stage-note" class="footnote" role="status"></p>
+              <section id="tour-review" class="tour-review" aria-label="Reviewed restriction" hidden>
+                <h3>Review the proposed change</h3>
+                <p id="tour-impact-summary"></p>
+                <div id="tour-review-alerts" class="impact-warnings"></div>
+                <label class="toggle-row" id="tour-confirm-row" hidden><input type="checkbox" id="tour-confirm"><span><strong>I reviewed this change and accept the listed risks</strong><small>The review expires in five minutes. The server verifies the exact draft again before activation.</small></span></label>
+                <button type="button" class="primary" id="tour-apply" disabled>Apply restriction</button>
+                <a href="#settings" class="text-link">Inspect full impact comparison →</a>
+              </section>
               <div id="tour-second-results" class="tour-results" aria-live="polite"></div>
             </div>
           </article>
@@ -293,6 +308,7 @@
               <div id="impact-warnings" class="impact-warnings"></div>
               <div id="approval-alerts" class="impact-warnings"></div>
               <label class="toggle-row" id="approval-confirm-row" hidden><input type="checkbox" id="approval-confirm"><span><strong>I reviewed the exact changes and accept the listed risks</strong><small>Approval is single-use and expires after five minutes. The server independently verifies the change again before activation.</small></span></label>
+              <div class="config-body" id="impact-apply-row" hidden><button type="submit" class="primary" id="impact-apply" disabled>Apply reviewed configuration</button></div>
               <div class="adaptive-subhead"><h3>Effective permission changes</h3><span class="caption-text">All six trusted grants</span></div>
               <div class="table-scroll"><table><thead><tr><th>Agent / resource</th><th>Current verdict</th><th>Draft verdict</th><th>Impact</th><th>Evidence</th></tr></thead><tbody id="impact-grants"></tbody></table></div>
               <details class="impact-detail">

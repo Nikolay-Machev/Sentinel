@@ -232,10 +232,19 @@ def evaluate_scenario(request: ScenarioRequest, http_request: Request) -> Decisi
                            **SCENARIOS[request.scenario])
     with policy_state(http_request).enforce(gateway.policy, request.profile) as active:
         decision = configured(active.profile, http_request, active=active).handle(action)
-    if PUBLIC_DEMO and action.action not in {"read_document", "list_issues"} and not decision.simulation_safe:
-        # The public connector and denied-action scenarios are preview-only.
-        # Do not expose unexpected adapter output or present a successful verdict.
-        raise HTTPException(status_code=500, detail="Simulation safety invariant violated.")
+    if PUBLIC_DEMO:
+        if action.action in {"read_repository", "read_branch"}:
+            if not decision.simulation_safe:
+                raise HTTPException(status_code=500, detail="Simulation safety invariant violated.")
+        elif action.action not in {"read_document", "list_issues"}:
+            # A denied action is enforced, not simulated. Never disclose
+            # output or claim a denied action executed.
+            if not (decision.mode == "enforced" and decision.verdict in {Verdict.BLOCK, Verdict.REVIEW}
+                    and decision.policy_verdict == decision.verdict
+                    and decision.execution_status == "not_attempted"
+                    and not decision.executed and decision.result is None
+                    and decision.adapter_kind is None and not decision.unexpected_result_redacted):
+                raise HTTPException(status_code=500, detail="Enforcement safety invariant violated.")
     return decision
 
 
@@ -266,4 +275,5 @@ def events(request: Request) -> list[dict]:
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
-    return (STATIC / "index.html").read_text(encoding="utf-8")
+    return (STATIC / "index.html").read_text(encoding="utf-8").replace(
+        "__SENTINEL_PUBLIC_ORIGIN__", PUBLIC_ORIGIN if PUBLIC_DEMO else "")

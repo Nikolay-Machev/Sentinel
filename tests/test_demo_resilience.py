@@ -22,7 +22,7 @@ from tests.test_public_demo import ORIGIN, setup, client
 
 
 def issue(store):
-    lease = store.acquire(None, navigation=True)
+    lease = store.acquire(store.navigation_cookie(None), post=True)
     result = lease.cookie, lease.session
     store.release(lease)
     return result
@@ -75,6 +75,7 @@ def test_exact_route_origin_host_and_method_allowlist(tmp_path, monkeypatch):
                          ("PUT", "/policy/validate"), ("POST", "/policy/validate/"),
                          ("GET", "/static/../login")]:
         assert visitor.request(method, path).status_code == 404
+    assert visitor.post("/policy/validate", json={}).status_code == 200
     session = next(iter(api.demo_store.sessions.values()))
     before = (len(session.posts), len(session.reads), session.last_seen)
     for header in [[], [("Origin", "null")], [("Origin", "https://evil.example")],
@@ -95,18 +96,20 @@ def test_admissions_saturate_without_evicting_live_sessions(tmp_path, monkeypatc
     store = DemoSessionStore(clock=lambda: now[0])
     monkeypatch.setattr(api, "demo_store", store)
     original = client()
-    old_cookie = original.cookies[COOKIE]
     assert original.post("/policy/evaluate", json={"scenario": "safe"}).status_code == 200
+    old_cookie = original.cookies[COOKIE]
     for _ in range(MAX_ADMISSIONS - 1):
         issue(store)
-    blocked = TestClient(api.app, base_url=ORIGIN).get("/")
-    assert blocked.status_code == 429 and "Retry dashboard" in blocked.text
+    waiting = client()
+    assert waiting.get("/").status_code == 200
+    blocked = waiting.post("/policy/evaluate", json={"scenario": "safe"})
+    assert blocked.status_code == 429
     assert "set-cookie" not in blocked.headers
     assert len(store.sessions) == MAX_ADMISSIONS
     now[0] += POST_WINDOW
     for _ in range(MAX_SESSIONS - MAX_ADMISSIONS):
         issue(store)
-    assert_rejected(lambda: store.acquire(None, navigation=True), 429)
+    assert_rejected(lambda: store.acquire(store.navigation_cookie(None), post=True), 429)
     assert len(store.sessions) == MAX_SESSIONS and old_cookie in store.sessions
     assert len(original.get("/events").json()) == 1
     assert original.get("/").status_code == 200
@@ -119,14 +122,16 @@ def test_idle_expiry_restart_and_absolute_lifetime(tmp_path, monkeypatch):
     store = DemoSessionStore(clock=lambda: now[0])
     monkeypatch.setattr(api, "demo_store", store)
     browser = client()
-    old = browser.cookies[COOKIE]
     assert browser.post("/policy/evaluate", json={"scenario": "safe"}).status_code == 200
+    old = browser.cookies[COOKIE]
     now[0] = SESSION_TTL
     r = browser.get("/events")
     assert r.status_code == 409 and r.headers["x-sentinel-demo-session"] == "required"
     assert "set-cookie" not in r.headers
     assert browser.get("/").status_code == 200 and browser.cookies[COOKIE] != old
     assert browser.get("/events").json() == []
+    assert not store.sessions
+    assert browser.post("/policy/validate", json={}).status_code == 200
     key = browser.cookies[COOKIE]
     for _ in range(7):
         now[0] += SESSION_TTL / 2
@@ -142,7 +147,7 @@ def test_rejected_and_expired_pinned_leases_do_not_extend_or_escape_capacity():
     now = [0.]
     store = DemoSessionStore(clock=lambda: now[0])
     key, session = issue(store)
-    for _ in range(MAX_SESSION_READS - 1):
+    for _ in range(MAX_SESSION_READS):
         store.release(store.acquire(key))
     now[0] = 1
     assert_rejected(lambda: store.acquire(key), 429)
@@ -288,6 +293,10 @@ def test_dashboard_expiry_recovery_and_public_cookie(tmp_path, monkeypatch):
     cookie = response.headers["set-cookie"]
     assert cookie.startswith(COOKIE + "=") and "Domain=" not in cookie
     assert f"Max-Age={SESSION_MAX_AGE}" in cookie
+    assert not api.demo_store.sessions
+    assert browser.post("/policy/validate", json={}, headers={"Origin": ORIGIN}).status_code == 200
+    assert len(api.demo_store.sessions) == 1
+    assert not browser.cookies[COOKIE].startswith("p.")
     js = browser.get("/static/dashboard.js").text
     assert 'X-Sentinel-Demo-Session' in js and 'expireDemoSession()' in js
 
@@ -338,3 +347,49 @@ def test_public_websocket_scope_denied_before_router():
         await guard({"type": "websocket"}, receive, send)
         assert messages == [{"type": "websocket.close", "code": 1008}]
     asyncio.run(run())
+
+
+def test_page_views_and_pending_reads_never_consume_visitor_slots(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    for _ in range(MAX_SESSIONS * 3):
+        browser = client()
+        assert browser.get("/").status_code == 200
+        assert browser.get("/policy/active").status_code == 200
+    assert not api.demo_store.sessions and not api.demo_store.admissions
+    browser = client()
+    before = browser.get("/policy/active").json()
+    assert before["revision"] == 1
+    ticket = browser.cookies[COOKIE]
+    assert ticket.startswith("p.")
+    # First action may be a revision-bound approval preview, not just a lab test.
+    draft = PolicyProfile(document_read="block").model_dump(mode="json")
+    result = browser.post("/policy/change-preview", json={
+        "state_id": before["state_id"], "revision": before["revision"], "proposed": draft})
+    assert result.status_code == 200, result.text
+    assert result.json()["state_id"] == before["state_id"]
+    assert browser.cookies[COOKIE] != ticket
+    assert len(api.demo_store.sessions) == len(api.demo_store.admissions) == 1
+    assert browser.get("/policy/active").json()["state_id"] == before["state_id"]
+
+
+def test_signed_pending_cookie_tampering_and_expiry():
+    now = [0.]
+    store = DemoSessionStore(clock=lambda: now[0])
+    ticket = store.navigation_cookie(None)
+    assert store.navigation_cookie(ticket) is None
+    tampered = ticket[:-1] + ("a" if ticket[-1] != "a" else "b")
+    assert_rejected(lambda: store.acquire(tampered, post=True), 409)
+    assert not store.sessions
+    now[0] = demo.TICKET_TTL
+    assert_rejected(lambda: store.acquire(ticket, post=True), 409)
+    assert store.navigation_cookie(ticket) != ticket
+    # A ticket captured before promotion cannot resurrect an expired session.
+    now[0] += 1
+    ticket = store.navigation_cookie(None)
+    lease = store.acquire(ticket, post=True)
+    key = lease.cookie
+    store.release(lease)
+    now[0] += SESSION_TTL
+    assert_rejected(lambda: store.acquire(ticket, post=True), 409)
+    assert_rejected(lambda: store.acquire(key, post=True), 409)
+    assert not store.sessions
