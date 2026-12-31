@@ -102,10 +102,10 @@ def verified_review(baseline, current, proposed):
 
 
 class PolicyState:
-    def __init__(self, path: Path | None = None, baseline: PolicyEngine | None = None):
+    def __init__(self, path: Path | None = None, baseline: PolicyEngine | None = None, *, state_id: str | None = None):
         self.path = path
         self._lock = Lock()
-        self._state_id = secrets.token_urlsafe(18)
+        self._state_id = state_id or secrets.token_urlsafe(18)
         self._pending = None
         self._active = ActivePolicy(state_id=self._state_id, revision=1,
                                     profile=PolicyProfile(), profile_id=PolicyProfile().identifier())

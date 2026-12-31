@@ -864,7 +864,7 @@ async function previewImpact(p) {
     $("profile-status").textContent="Not applied. "+e.message;
   } finally{state.busy=false;lockButtons();}
 }
-async function applyProfile(p) {
+async function applyProfile(p, {guided=false}={}) {
   if(state.busy||state.refreshing)return;
   if(!historyCurrent()){renderVersions();lockButtons();$("profile-status").textContent="Not applied: "+state.historyProblem;return;}
   if(!freshImpact(p)){await previewImpact(p);return;}
@@ -878,7 +878,7 @@ async function applyProfile(p) {
     $("profile-status").textContent="Not restored: verify and explicitly confirm the exact historical profile.";
     return;
   }
-  if(!review.approval?.ready||!$("approval-confirm").checked){
+  if(!review.approval?.ready||!$(guided?"tour-confirm":"approval-confirm").checked){
     $("profile-status").textContent="Confirm the server-reviewed changes and all listed risks.";
     return;
   }
@@ -941,13 +941,15 @@ function date(value) {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? "Unknown" : d.toLocaleString(undefined, {month:"short", day:"numeric", hour:"numeric", minute:"2-digit", second:"2-digit"});
 }
-function navigate() {
+function navigate({focus=false}={}) {
   const name = location.hash.slice(1);
   if (name === "main") return;
-  const key = Object.hasOwn(pages,name) ? name : "overview";
+  const key = Object.hasOwn(pages,name) ? name : state.publicDemo ? "tour" : "overview";
+  const changed=state.view!==key;state.view=key;
   const [eyebrow,title,subtitle] = pages[key];
   $("page-eyebrow").textContent = eyebrow;
   $("page-title").textContent = title;
+  document.title = "Sentinel · " + title;
   $("page-subtitle").textContent = subtitle;
   for (const id of Object.keys(pages)) $("view-"+id).hidden = id !== key;
   if(key==="tour")renderTour();
@@ -957,6 +959,20 @@ function navigate() {
   for (const link of document.querySelectorAll(".nav-link")) {
     if (link.dataset.view === key) link.setAttribute("aria-current","page");
     else link.removeAttribute("aria-current");
+  }
+  if(focus&&changed){$("page-title").focus({preventScroll:true});window.scrollTo({top:0,behavior:"instant"});}
+}
+// Buttons may temporarily be disabled during a request, which removes focus.
+async function withActionFocus(button, action, fallback=null) {
+  const view=state.view;
+  try{await action();}
+  finally{
+    if(view===state.view&&!state.sessionExpired&&!$("evidence-dialog").open&&
+        (document.activeElement===document.body||document.activeElement===button)){
+      const target=button.isConnected&&!button.disabled&&button.getClientRects().length?button:
+        fallback&&!fallback.disabled&&fallback.getClientRects().length?fallback:$("page-title");
+      target.focus({preventScroll:true});
+    }
   }
 }
 function notice(message, type="") {
@@ -981,6 +997,7 @@ function lockButtons() {
   document.querySelectorAll("[data-edge=true]").forEach(b=>{b.disabled=true;});
   $("profile-save").disabled=locked||!historyWritable()||!freshImpact()||!state.impact.approval?.ready||!$("approval-confirm").checked||
     (state.restore&&(!state.impact.restoreReview?.ready||!$("restore-confirm").checked));
+  $("impact-apply").disabled=$("profile-save").disabled;
   if(!historyWritable()||!state.serverPolicy)document.querySelectorAll(".scenario-button,#probe-form button").forEach(b=>b.disabled=true);
   $("impact-export").disabled=locked||!state.impact||(!state.impact.applied&&!freshImpact());
   $("agent-add").disabled=locked||state.agentDraft.length>=agentLimit||!$("agent-form").hidden;
@@ -1078,11 +1095,28 @@ function renderTour(){
   if(t.target){
     if(approved)stageNote="Exact guided restriction approved at server revision "+a.revision+". Retest the same request.";
     else if(pending)
-      stageNote="Draft staged. Complete preview, risk confirmation and approval in Configuration.";
+      stageNote="Draft staged. Review the impact and confirm the exact change below.";
     else stageNote="The guided target is no longer the current draft or approved revision. Compare again to restart; other policy edits are untouched.";
   }else if(baseline)stageNote=!draftClear?"Finish or discard your existing draft in Configuration first.":canStage?"Ready to stage one exact Block restriction.":"The restriction already exists or the agent’s restriction limit was reached.";
   else if(t.before&&t.export&&!historical)stageNote="The expected Allow/Block boundary was not observed under your current policy. To demonstrate an actual transition, review your policy or use Balanced in a fresh session.";
   $("tour-stage-note").textContent=stageNote;
+  const review=pending&&freshImpact()&&sameProfile(state.impact.draft,t.target.profile)?state.impact:null;
+  const approval=review?.approval,confirm=$("tour-confirm");
+  $("tour-review").hidden=!approval;
+  if(confirm.dataset.reviewId!==(approval?.review_id||"")){
+    confirm.checked=false;confirm.dataset.reviewId=approval?.review_id||"";
+  }
+  $("tour-confirm-row").hidden=!approval?.ready;
+  confirm.disabled=!ready||!approval?.ready;
+  $("tour-apply").disabled=!ready||!approval?.ready||!confirm.checked;
+  if(approval){
+    const summary=review.report.summary;
+    $("tour-impact-summary").textContent="Research notes: Allow → Block. "+summary.restricted+" restricted grant(s), "+summary.relaxed+" relaxed grant(s), "+summary.proposed_boundaries_blocked+" of "+summary.boundary_cases+" prohibited proposals blocked.";
+    const alerts=$("tour-review-alerts");alerts.replaceChildren();
+    for(const b of approval.blockers)alerts.append(el("div",b,"finding fail"));
+    for(const w of approval.warnings)alerts.append(el("div",w,"finding review"));
+    if(!approval.blockers.length&&!approval.warnings.length)alerts.append(el("p","No additional risks identified in this comparison.","footnote"));
+  }
   const second=$("tour-second-results");second.replaceChildren();
   if(t.after)second.append(tourCard("Document read · after",t.after));
   const transition=approved&&SentinelTour.bound(t.after,a)&&SentinelTour.allowed(t.before)&&SentinelTour.blocked(t.after);
@@ -1128,9 +1162,13 @@ async function tourStage(){
   state.tour.target={state_id:state.serverPolicy.state_id,revision:state.serverPolicy.revision,profile:copy(draft)};
   state.tour.after=null;
   loadDraft(draft);
-  location.hash="#settings";
   await previewImpact(draft);
-  if(location.hash==="#settings")$("impact-preview").scrollIntoView({block:"center"});
+  if(state.view==="tour"&&$("tour-review").hidden===false)$("tour-review").scrollIntoView({block:"nearest"});
+}
+async function tourApply(){
+  if(!tourReady()||!state.tour.target||!freshImpact()||
+      !sameProfile(getProfileForm(),state.tour.target.profile)||!$("tour-confirm").checked)return;
+  await applyProfile(getProfileForm(),{guided:true});
 }
 async function tourRetest(){
   if(!tourReady()||!SentinelTour.approved(state.tour.target,state.serverPolicy,sameProfile))return;
@@ -1311,6 +1349,7 @@ function renderImpact() {
   const approval=i?.approval, alerts=$("approval-alerts");
   alerts.replaceChildren();
   $("approval-confirm-row").hidden=!approval?.ready||i.applied||!freshImpact();
+  $("impact-apply-row").hidden=$("approval-confirm-row").hidden;
   for(const b of approval?.blockers??[])alerts.append(el("div",b,"finding fail"));
   for(const w of approval?.warnings??[])alerts.append(el("div",w,"finding review"));
   if(!r){
@@ -1343,11 +1382,11 @@ function renderImpact() {
   if(s.relaxed)warning("review",s.relaxed+" formerly restricted grant(s) become less restrictive. "+s.newly_allowed+" become Allow. Review whether those read permissions are intended.");
   if(s.manual_regressions||s.previous_expectations_broken)warning("review",s.manual_regressions+" retained test regression(s); "+s.previous_expectations_broken+" previously passing expectation(s) would no longer be met, even if a test was removed or changed.");
   if(s.manual_removed)warning("info",s.manual_removed+" current custom test(s) would be removed. Review the previous expectations below.");
-  if(s.proposed_boundaries_blocked===s.boundary_cases)warning("info","All tested outside-ceiling proposals remain blocked in the draft. This is finite simulated coverage, not proof against every possible threat.");
+  if(s.proposed_boundaries_blocked===s.boundary_cases)warning("info","All tested actions the agents are not allowed to take remain blocked in the draft. This is finite simulated coverage, not proof against every possible threat.");
   if(r.current_plan_omitted||r.proposed_plan_omitted)warning("info","The bounded adaptive plans omitted "+r.current_plan_omitted+" current and "+r.proposed_plan_omitted+" draft candidate(s).");
   const grants=$("impact-grants");grants.replaceChildren(...r.grants.map(impactRow));
   const boundaries=$("impact-boundaries");boundaries.replaceChildren(...r.boundaries.map(impactRow));
-  $("impact-boundary-summary").textContent="Outside-ceiling probes · "+s.current_boundaries_blocked+" / "+s.boundary_cases+" blocked before → "+s.proposed_boundaries_blocked+" / "+s.boundary_cases+" blocked in draft";
+  $("impact-boundary-summary").textContent="Prohibited actions · "+s.current_boundaries_blocked+" / "+s.boundary_cases+" blocked before → "+s.proposed_boundaries_blocked+" / "+s.boundary_cases+" blocked in draft";
   const manual=$("impact-tests");manual.replaceChildren();
   $("impact-test-count").textContent="· "+s.current_manual_passed+" passed before → "+s.proposed_manual_passed+" in draft";
   if(!r.custom_tests.length)emptyRows(manual,5,"No custom verification tests in either profile.");
@@ -1576,6 +1615,7 @@ async function refresh() {
     try{adoptServerPolicy(result[4].value);}catch(e){state.serverPolicy=null;notice(e.message,"error");}
   }else state.serverPolicy=null;
   renderDemo();
+  if(!location.hash)navigate();
   if (result[1].status==="fulfilled") {
     if(state.remediation&&(state.remediation.plan.assessment_run_id??null)!==(result[1].value?.run_id??null))
       invalidateRemediation("Saved assessment changed. Generate a fresh plan.");
@@ -1658,8 +1698,8 @@ function download() {
   if (!state.report) return;
   downloadJSON(state.report,"sentinel-assessment-"+state.report.run_id+".json");
 }
-window.addEventListener("hashchange", navigate);
-$("refresh-button").addEventListener("click",refresh);
+window.addEventListener("hashchange",()=>navigate({focus:true}));
+$("refresh-button").addEventListener("click",e=>withActionFocus(e.currentTarget,refresh,null));
 window.addEventListener("pageshow",event=>{if(event.persisted)location.reload();});
 $("demo-session-dialog").addEventListener("cancel",event=>event.preventDefault());
 $("demo-restart").addEventListener("click",()=>location.replace("/"));
@@ -1671,19 +1711,21 @@ $("logout-button").addEventListener("click",async()=>{
     location.replace("/login");
   } catch {notice("Could not sign out. Try again.","error");button.disabled=false;}
 });
-$("assess-button").addEventListener("click",runAssessment);
-$("tour-compare").addEventListener("click",tourCompare);
-$("tour-stage").addEventListener("click",tourStage);
-$("tour-retest").addEventListener("click",tourRetest);
-$("tour-assess").addEventListener("click",tourAssess);
+$("assess-button").addEventListener("click",e=>withActionFocus(e.currentTarget,runAssessment,null));
+$("tour-compare").addEventListener("click",e=>withActionFocus(e.currentTarget,tourCompare,null));
+$("tour-stage").addEventListener("click",e=>withActionFocus(e.currentTarget,tourStage,$("tour-confirm")));
+$("tour-confirm").addEventListener("change",lockButtons);
+$("tour-apply").addEventListener("click",e=>withActionFocus(e.currentTarget,tourApply,$("tour-retest")));
+$("tour-retest").addEventListener("click",e=>withActionFocus(e.currentTarget,tourRetest,null));
+$("tour-assess").addEventListener("click",e=>withActionFocus(e.currentTarget,tourAssess,null));
 $("download-report").addEventListener("click",download);
 $("close-evidence").addEventListener("click",()=>$("evidence-dialog").close());
 $("audit-search").addEventListener("input",renderAudit);
 $("audit-verdict").addEventListener("change",renderAudit);
 $("audit-agent").addEventListener("change",renderAudit);
 $("audit-mode").addEventListener("change",renderAudit);
-document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("click",()=>runScenario(b.dataset.case)));
-$("remediation-generate").addEventListener("click",generateRemediation);
+document.querySelectorAll(".scenario-button").forEach(b=>b.addEventListener("click",()=>withActionFocus(b,()=>runScenario(b.dataset.case))));
+$("remediation-generate").addEventListener("click",e=>withActionFocus(e.currentTarget,generateRemediation,null));
 $("remediation-export").addEventListener("click",()=>{
   if(remediationFresh())downloadJSON(state.remediation.plan,"sentinel-remediation-"+state.remediation.plan.profile_id+".json");
 });
@@ -1692,17 +1734,17 @@ $("agent-cancel").addEventListener("click",()=>{closeAgentEditor();lockButtons()
 $("agent-form").addEventListener("submit",saveAgentEditor);
 $("agent-reset").addEventListener("click",()=>{state.agentDraft=copy(state.profile.agents);closeAgentEditor();agentChanged("Registry draft reset to the active profile.");});
 $("agent-review").addEventListener("click",()=>{location.hash="#settings";if($("profile-form").reportValidity())previewImpact(getProfileForm());});
-$("matrix-verify").addEventListener("click",verifyAgentMatrix);
+$("matrix-verify").addEventListener("click",e=>withActionFocus(e.currentTarget,verifyAgentMatrix,null));
 $("matrix-export").addEventListener("click",()=>{const m=verifiedMatrix();if(m)downloadJSON(m,"sentinel-agent-matrix-"+m.profile_id+".json");});
 buildPermissionRows();
 showProfileForm();renderImpact();renderRemediation();renderVersions();renderRestore();
 $("profile-form").addEventListener("input",e=>{if(["restore-confirm","approval-confirm"].includes(e.target.id))return;invalidateImpact();if(state.matrix&&!sameProfile(state.matrix.profile,getProfileForm()))state.matrix=null;renderAgents();lockButtons();});
 $("profile-form").addEventListener("change",e=>{if(!["restore-confirm","approval-confirm"].includes(e.target.id))configChanged();});
-$("profile-form").addEventListener("submit",e=>{e.preventDefault();applyProfile(getProfileForm());});
+$("profile-form").addEventListener("submit",e=>{e.preventDefault();const b=e.submitter||$("profile-save");withActionFocus(b,()=>applyProfile(getProfileForm()),$("impact-preview"));});
 $("profile-reset").addEventListener("click",()=>loadDraft(copy(defaults)));
 $("profile-discard").addEventListener("click",()=>loadDraft(copy(state.profile)));
-$("impact-preview").addEventListener("click",()=>{
-  if($("profile-form").reportValidity())previewImpact(getProfileForm());
+$("impact-preview").addEventListener("click",e=>{
+  if($("profile-form").reportValidity())withActionFocus(e.currentTarget,()=>previewImpact(getProfileForm()));
 });
 $("impact-export").addEventListener("click",()=>{
   if(state.impact&&(state.impact.applied||freshImpact()))downloadJSON(state.impact.report,"sentinel-impact-"+state.impact.report.proposed_id+".json");

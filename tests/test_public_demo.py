@@ -90,7 +90,8 @@ def test_public_sessions_isolate_private_and_other_visitors(tmp_path, monkeypatc
         for scenario, verdict in (("github", "allow"), ("exfil", "block"), ("admin", "block")):
             d = a.post("/policy/evaluate", json={"scenario": scenario, "profile": profile}).json()
             assert d["verdict"] == verdict and not d["executed"]
-            assert d["mode"] == "simulation"
+            assert d["mode"] == ("simulation" if scenario == "github" else "enforced")
+            assert d["execution_status"] == "not_attempted" and d["adapter_kind"] is None and d["result"] is None
         d = a.post("/policy/evaluate", json={"scenario": "safe"}).json()
         assert d["verdict"] == "allow" and d["executed"]
         repository.assert_not_called()
@@ -131,30 +132,29 @@ def test_session_store_expiry_and_global_limits():
 
     now = [0.]
     store = DemoSessionStore(clock=lambda: now[0])
-    lease = store.acquire("attacker-chosen", navigation=True)
+    ticket = store.navigation_cookie("attacker-chosen")
+    lease = store.acquire(ticket, post=True)
     key, session = lease.cookie, lease.session
     assert key != "attacker-chosen"
     store.release(lease)
-    for _ in range(MAX_SESSION_POSTS):
+    for _ in range(MAX_SESSION_POSTS - 1):
         store.release(store.acquire(key, post=True))
     with pytest.raises(DemoRejection) as exc:
         store.acquire(key, post=True)
     assert exc.value.status == 429
-    for i in range(MAX_GLOBAL_POSTS - MAX_SESSION_POSTS):
-        if i % MAX_SESSION_POSTS == 0:
-            lease = store.acquire(None, navigation=True)
+    for _ in range(MAX_GLOBAL_POSTS - MAX_SESSION_POSTS):
+        if _ % MAX_SESSION_POSTS == 0:
+            lease = store.acquire(store.navigation_cookie(None), post=True)
             other = lease.cookie
-            store.release(lease)
-        store.release(store.acquire(other, post=True))
-    lease = store.acquire(None, navigation=True)
-    other = lease.cookie
-    store.release(lease)
+        else:
+            lease = store.acquire(other, post=True)
+        store.release(lease)
     with pytest.raises(DemoRejection) as exc:
-        store.acquire(other, post=True)
+        store.acquire(store.navigation_cookie(None), post=True)
     assert exc.value.status == 429
     assert len(store.sessions) <= MAX_SESSIONS
     now[0] = SESSION_TTL + 1
-    new = store.acquire(key, navigation=True)
+    new = store.acquire(store.navigation_cookie(key), post=True)
     assert new.cookie != key and not new.session.audit.recent()
     store.release(new)
 
@@ -179,3 +179,17 @@ def test_public_evidence_is_small_and_requires_verified_read(tmp_path, monkeypat
     assert client().get("/demo/evidence").json() is None
     api.DEMO_EVIDENCE_PATH.write_bytes(b"x" * 4097)
     assert load_evidence(api.DEMO_EVIDENCE_PATH) is None
+
+
+def test_public_brand_assets_are_allowlisted_without_session(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    browser = TestClient(api.app, base_url=ORIGIN)
+    page = browser.get("/")
+    assert page.status_code == 200
+    assert f'{ORIGIN}/static/social-preview.png' in page.text
+    assert 'name="description"' in page.text
+    for name, content_type in (("favicon.svg", "image/svg+xml"), ("social-preview.png", "image/png")):
+        response = browser.get(f"/static/{name}")
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith(content_type)
+    assert len(api.demo_store.sessions) == 0

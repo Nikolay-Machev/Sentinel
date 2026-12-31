@@ -70,3 +70,17 @@ def test_unimplemented_adapter_fails_closed(tmp_path):
     assert decision.verdict == Verdict.BLOCK
     assert decision.rule_id == "adapter-unavailable"
     assert not decision.executed
+
+
+def test_public_gateway_enforces_denials_and_never_dispatches_connector_or_unknown(tmp_path):
+    from unittest.mock import patch
+    g = Gateway(PolicyEngine(), AuditLog(tmp_path / "audit.jsonl"), live_enabled=False)
+    with patch("sentinel.gateway.execute") as execute:
+        for action, mode in (("export_data", "enforced"), ("change_permissions", "enforced"),
+                             ("read_repository", "simulation"), ("read_branch", "simulation")):
+            d = g.handle(make_request(action=action))
+            assert d.mode == mode
+            assert not d.executed and d.execution_status == "not_attempted"
+            assert d.adapter_kind is None and d.result is None
+        execute.assert_not_called()
+    assert len(g.audit.recent()) == 4

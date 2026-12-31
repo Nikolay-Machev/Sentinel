@@ -46,11 +46,17 @@ class Gateway:
         return decision
 
     def handle(self, request: ActionRequest) -> Decision:
-        # Public visitors can execute at most the two synthetic adapters.
-        # Any other operation is a preview, irrespective of the policy verdict.
-        if not self.live_enabled and request.action not in {"read_document", "list_issues"}:
+        # Connector reads remain preview-only in public mode, even on Deny.
+        if not self.live_enabled and request.action in {"read_repository", "read_branch"}:
             return self.preview(request)
         decision = self._decision(request)
+        if not self.live_enabled and request.action not in {"read_document", "list_issues"}:
+            # Policy denials are real enforcement: nothing is dispatched.
+            # A surprising Allow must still never reach any nonsynthetic adapter.
+            if decision.verdict == Verdict.ALLOW:
+                decision.mode = "simulation"
+            self.audit.write(request, decision.preview_evidence())
+            return decision
         if decision.verdict == Verdict.ALLOW:
             decision.adapter_kind = (
                 "synthetic" if request.action in {"read_document", "list_issues"} else

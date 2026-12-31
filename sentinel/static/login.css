@@ -8,7 +8,7 @@ main{width:min(100%,445px)}
 .brand strong span,.eyebrow{color:#6ee7cb}
 .brand small{color:#9aaec6;letter-spacing:.06em}
 section{border:1px solid #243348;background:#111b2b;border-radius:14px;padding:30px}
-.eyebrow{font-size:11px;font-weight:700;letter-spacing:.13em;margin:0 0 10px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.13em;margin:0 0 10px}
 h1{font-size:27px;letter-spacing:-.8px;margin:0}
 p{font-size:14px;color:#9aaec6;line-height:1.6}
 form{display:grid;gap:10px;margin-top:24px}

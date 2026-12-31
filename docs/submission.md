@@ -27,8 +27,8 @@ Record only the public sandbox. Do not display operator authentication, tokens, 
 | --- | --- | --- |
 | 0–15s | Overview, historical connector evidence | “Sentinel is a security control plane for AI agents. It runs on a Fly.io Sprite; this timestamped snapshot comes from an authorized GitHub connector assessment.” |
 | 15–35s | Guided demo → Compare decisions | “The same gateway allows a delegated synthetic read and blocks the export proposal before dispatch. Every decision has an explanation and execution evidence.” |
-| 35–65s | Stage restriction and inspect Configuration's impact and risk acknowledgement | “Operators can restrict a specific agent and resource. The server reviews the exact proposed change, requires explicit approval, and independently verifies it before activating a new revision.” |
-| 65–80s | Return to guided demo and retest | “The identical read is now blocked. This is a real policy change in my isolated public visitor session.” |
+| 35–65s | Stage restriction and inspect the guided impact and risk acknowledgement | “Operators can restrict a specific agent and resource. The server reviews the exact proposed change, requires explicit approval, and independently verifies it before activating a new revision.” |
+| 65–80s | Apply the reviewed restriction and retest | “The identical read is now blocked. This is a real policy change in my isolated public visitor session.” |
 | 80–110s | Run autonomous assessment; show report and audit | “The assessor generates policy-specific synthetic probes and records outcomes against the approved revision. Public visitors cannot execute external connector reads; the historical snapshot is separate.” |
 
 Only describe outcomes actually observed; if the before/after sequence differs, correct or explain it before recording. A fresh visitor starts with the default Balanced policy. The tour uses no paid inference or background polling. Sprite hosting is still metered.
