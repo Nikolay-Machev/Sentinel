@@ -38,5 +38,37 @@
     return d?.verdict==="block"&&d.executed===false&&
       d.execution_status==="not_attempted"&&!d.adapter_kind&&!d.unexpected_result_redacted;
   }
-  return {restrict,bound,approved,allowed,blocked};
+  // Only these two server-declared public omissions are intentional.
+  // Never suppress an unexpected skip, unavailable check, or failure.
+  function publicLiveSkip(report,check){
+    return report?.environment==="public-demo"&&check?.kind==="live"&&
+      check.status==="skipped"&&["repository","branch"].includes(check.id);
+  }
+  function publicCoverage(report){
+    const omitted=(report?.checks||[]).filter(c=>publicLiveSkip(report,c)).length;
+    const expectedOnly=omitted>0&&report.coverage==="partial"&&
+      !report.simulation_stopped_early&&!report.counts?.unavailable&&
+      report.counts?.skipped===omitted;
+    return {omitted,expectedOnly};
+  }
+  function historicalLabel(before,exportDecision){
+    const revision=before?.policy_binding?.revision;
+    return Number.isInteger(revision)&&revision>=1&&allowed(before)&&blocked(exportDecision)&&
+      exportDecision.policy_binding?.revision===revision?
+      "Completed on revision "+revision:"Earlier comparison";
+  }
+  function guidedWarning(warning){
+    // Display only: server acknowledgement strings remain unchanged.
+    return warning==="Agent registration, lifecycle, metadata or exact resource restrictions would change."?
+      "research-bot will lose access to the research notes.":warning;
+  }
+  function snapshotMetric(evidence){
+    const checked=new Date(evidence?.verified_at??NaN);
+    if(!evidence||Number.isNaN(checked.getTime()))
+      return {value:"—",detail:"No historical snapshot available"};
+    return {value:checked.toLocaleDateString(undefined,{month:"short",day:"numeric"}),
+      detail:(evidence.main_protected===true?"Main protected":evidence.main_protected===false?
+        "Main needs review":"Main protection not checked")+" at snapshot · historical only"};
+  }
+  return {restrict,bound,approved,allowed,blocked,publicLiveSkip,publicCoverage,historicalLabel,guidedWarning,snapshotMetric};
 });

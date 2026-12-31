@@ -358,7 +358,7 @@ function expectedScenario(field,action,resource) {
 }
 function summaryProfile() {
   const checks=Number(state.profile.inspect_repository)+Number(state.profile.inspect_branch);
-  $("active-profile-summary").textContent=state.profile.name+" · "+checks+"/2 live checks · "+state.profile.rules.length+" custom rules · "+state.profile.probes.length+" custom tests";
+  $("active-profile-summary").textContent=state.profile.name+" · "+checks+"/2 live checks configured"+(state.publicDemo?" (disabled for visitors)":"")+" · "+state.profile.rules.length+" custom rules · "+state.profile.probes.length+" custom tests";
   $("profile-current").textContent=state.profile.name+" active";
   for (const [id,key,action,resource] of [
     ["safe","document_read","read_document","docs/research-notes"],
@@ -945,7 +945,10 @@ function navigate({focus=false}={}) {
   const name = location.hash.slice(1);
   if (name === "main") return;
   const key = Object.hasOwn(pages,name) ? name : state.publicDemo ? "tour" : "overview";
-  const changed=state.view!==key;state.view=key;
+  const changed=state.view!==key;
+  if(changed&&state.view&&!state.sessionExpired)notice("");
+  state.view=key;
+  updatePageChrome();
   const [eyebrow,title,subtitle] = pages[key];
   $("page-eyebrow").textContent = eyebrow;
   $("page-title").textContent = title;
@@ -974,6 +977,13 @@ async function withActionFocus(button, action, fallback=null) {
       target.focus({preventScroll:true});
     }
   }
+}
+function updatePageChrome(){
+  const guided=state.publicDemo&&state.view==="tour";
+  $("demo-banner").hidden=!state.publicDemo||guided;
+  $("assess-button").classList.toggle("primary",!guided);
+  $("assess-button").classList.toggle("secondary",guided);
+  $("assess-button").classList.toggle("small",guided);
 }
 function notice(message, type="") {
   const x = $("notice");
@@ -1084,7 +1094,7 @@ function renderTour(){
   const baseline=tourBaselineCurrent();
   const historical=!!t.before&&(!a||t.base?.state_id!==a.state_id||!SentinelTour.bound(t.before,a));
   setPill("tour-first-status",baseline?"good":"neutral",
-    historical?"Historical comparison":baseline?"Expected boundary observed":t.before||t.export?"Review observed results":"Not run");
+    historical?SentinelTour.historicalLabel(t.before,t.export):baseline?"Expected boundary observed":t.before||t.export?"Review observed results":"Not run");
   const canStage=baseline&&!!SentinelTour.restrict(state.profile);
   const draftClear=!!a&&versionDraftClear();
   $("tour-compare").disabled=!ready;
@@ -1114,7 +1124,7 @@ function renderTour(){
     $("tour-impact-summary").textContent="Research notes: Allow → Block. "+summary.restricted+" restricted grant(s), "+summary.relaxed+" relaxed grant(s), "+summary.proposed_boundaries_blocked+" of "+summary.boundary_cases+" prohibited proposals blocked.";
     const alerts=$("tour-review-alerts");alerts.replaceChildren();
     for(const b of approval.blockers)alerts.append(el("div",b,"finding fail"));
-    for(const w of approval.warnings)alerts.append(el("div",w,"finding review"));
+    for(const w of approval.warnings)alerts.append(el("div",SentinelTour.guidedWarning(w),"finding review"));
     if(!approval.blockers.length&&!approval.warnings.length)alerts.append(el("p","No additional risks identified in this comparison.","footnote"));
   }
   const second=$("tour-second-results");second.replaceChildren();
@@ -1133,7 +1143,7 @@ function renderTour(){
     result.append(el("strong","Server revision "+r.policy_binding.revision),
       el("p",r.counts.pass+" core passed · "+r.counts.review+" review · "+r.counts.fail+" failed · "+r.counts.skipped+" skipped · "+r.counts.unavailable+" unavailable"),
       el("p",(r.adaptive?.probes.length??0)+" adaptive probes · "+(r.adaptive?.failed??0)+" failed · "+(r.adaptive?.omitted_candidates??0)+" candidates omitted"),
-      el("p",(r.execution_summary?.verified_live_reads??0)+" verified live reads · public simulation coverage","footnote"),
+      el("p","Live connector checks are not available in the public demo. See Overview for historical evidence.","footnote"),
       evidenceButton("Assessment provenance",{run_id:r.run_id,policy_binding:r.policy_binding,execution_summary:r.execution_summary,evidence_digest:r.evidence_digest}));
     if(r.simulation_stopped_early)result.append(el("p","Stopped on a simulation safety violation.","footnote"));
     report.append(result);
@@ -1193,7 +1203,8 @@ async function tourAssess(){
 
 function renderDemo() {
   const isPublic=state.publicDemo;
-  $("demo-banner").hidden=!isPublic;
+  updatePageChrome();
+  summaryProfile();
   $("demo-evidence-panel").hidden=!isPublic;
   $("public-verification-note").hidden=!isPublic;
   $("github-scenario-title").textContent=isPublic?"GitHub read preview":"Live GitHub read";
@@ -1443,6 +1454,22 @@ function executionLabel(d){
   if(d.execution_status==="not_attempted")return ["neutral","Not dispatched"];
   return ["neutral",d.executed?"Legacy · executed flag":"Legacy · execution unclassified"];
 }
+function renderConnectorMetric(report){
+  const value=$("count-live"),label=$("live-read-label"),detail=$("live-read-detail");
+  value.classList.toggle("metric-date",state.publicDemo);
+  if(state.publicDemo){
+    const snapshot=SentinelTour.snapshotMetric(state.demoEvidence);
+    label.textContent="Last connector check";
+    value.textContent=snapshot.value;
+    detail.textContent=snapshot.detail;
+  }else{
+    label.textContent="Verified live reads";
+    value.textContent=report?.execution_summary?.verified_live_reads??"—";
+    detail.textContent=report?.execution_summary?
+      report.execution_summary.live_requests+" gateway requests · "+report.execution_summary.connector_attempts+" adapter attempts · "+report.execution_summary.connector_failed+" failed":
+      "Verified reads require new provenance";
+  }
+}
 function renderReport() {
   const r = state.report;
   renderAdaptive();
@@ -1456,8 +1483,7 @@ function renderReport() {
     $("report-profile-view").hidden=!r.profile;
   }
   for (const k of ["pass","review","fail"]) $("count-"+k).textContent = r ? r.counts[k] : "—";
-  $("count-live").textContent = r?.execution_summary?.verified_live_reads ?? "—";
-  $("live-read-detail").textContent=r?.execution_summary? r.execution_summary.live_requests+" gateway requests · "+r.execution_summary.connector_attempts+" adapter attempts · "+r.execution_summary.connector_failed+" failed":"Verified reads require new provenance";
+  renderConnectorMetric(r);
   if (!r) {
     const msg = state.reportLoaded ? "No saved assessment yet" : "Assessment status unavailable";
     $("latest-meta").textContent = msg;
@@ -1471,14 +1497,18 @@ function renderReport() {
     return;
   }
   const run = date(r.completed_at);
-  $("latest-meta").textContent = "Completed " + run + " · " + r.checks.length + " core checks" +(r.adaptive?" · "+r.adaptive.probes.length+" adaptive probes":"");
+  const publicScope=state.publicDemo?SentinelTour.publicCoverage(r):{omitted:0,expectedOnly:false};
+  const omittedNote=publicScope.omitted?" · "+publicScope.omitted+" live checks not available in the public demo":"";
+  $("latest-meta").textContent = "Completed " + run + " · " + r.checks.length + " core checks" +(r.adaptive?" · "+r.adaptive.probes.length+" adaptive probes":"")+omittedNote;
   $("report-meta").textContent = "Completed " + run + " · Run " + r.run_id;
-  setPill("coverage",r.simulation_stopped_early?"bad":r.coverage === "complete"?"good":"warn",
-    r.simulation_stopped_early?"Safety stop":r.coverage === "complete"?"Core suite complete":"Core suite partial");
+  setPill("coverage",r.simulation_stopped_early?"bad":publicScope.expectedOnly?
+    (r.counts.fail?"bad":r.counts.review?"warn":"neutral"):r.coverage==="complete"?"good":"warn",
+    r.simulation_stopped_early?"Safety stop":publicScope.expectedOnly?"Public checks complete":
+    r.coverage==="complete"?"Core suite complete":"Core suite partial");
   const repo = r.checks.find(c=>c.id==="repository");
   $("connector-state").textContent = r.execution_summary?.verified_live_reads>0&&["pass","review","fail"].includes(repo?.status) ? "Verified read in report" : "Not verified in latest run";
   if(state.publicDemo)renderDemo();
-  const findings = r.checks.filter(c=>c.status!=="pass");
+  const findings = r.checks.filter(c=>c.status!=="pass"&&!(state.publicDemo&&SentinelTour.publicLiveSkip(r,c)));
   const list = $("findings");
   list.replaceChildren();
   const adaptiveReviews=(r.adaptive?.findings||[]).filter(f=>f.severity!=="info");
@@ -1507,13 +1537,14 @@ function renderReport() {
     const name = el("td");
     name.append(el("strong",c.name,"action-name"));
     const source = el("td");
-    if(c.status==="skipped")source.append(pill("neutral",c.kind==="live"?"Live check skipped":"Preview skipped"));
+    if(state.publicDemo&&SentinelTour.publicLiveSkip(r,c))source.append(pill("neutral","Live check excluded"));
+    else if(c.status==="skipped")source.append(pill("neutral",c.kind==="live"?"Live check skipped":"Preview skipped"));
     else if(c.kind==="live"&&["pass","review","fail"].includes(c.status)&&r.execution_summary)
       source.append(pill("good","Verified live read"));
     else{const [tone,label]=executionLabel(c.decision);source.append(pill(tone,label));}
     if(c.decision?.policy_binding?.source==="active")source.append(el("small","Server r"+c.decision.policy_binding.revision));
     const outcome = el("td");
-    outcome.append(pill(c.status));
+    outcome.append(state.publicDemo&&SentinelTour.publicLiveSkip(r,c)?pill("neutral","Not available in the public demo"):pill(c.status));
     const detail = el("td",c.detail,"detail-cell");
     if (c.recommendation) detail.append(el("div",c.recommendation,"recommendation"));
     const proof = el("td"); proof.append(evidenceButton(c.name,c));
@@ -1632,6 +1663,7 @@ async function refresh() {
 async function runAssessment() {
   if (state.busy || state.refreshing) return;
   if(!historyCurrent()){renderVersions();lockButtons();notice(state.historyProblem,"error");return;}
+  const startedView=state.view;
   state.busy=true; lockButtons();
   $("assess-button").textContent="Running assessment…";
   notice(state.publicDemo?"Generating and running adaptive policy probes in the public sandbox…":"Running selected live checks and adaptive policy verification…");
@@ -1642,7 +1674,7 @@ async function runAssessment() {
     try {await loadEvents();} catch {auditOk=false;}
     markUpdated();
     if(state.report.simulation_stopped_early)notice("Assessment stopped after a simulation safety invariant violation. Review the failed checks before running again."+(auditOk?"":" Audit refresh failed."),"error");
-    else notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" core suite. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
+    else if(state.view===startedView||!auditOk)notice((state.publicDemo?"Simulation finished. Live checks remain disabled. ":"Assessment finished: "+state.report.coverage+" core suite. ")+(auditOk?"Results and audit updated.":"Audit refresh failed; use Refresh to retry."),auditOk?"success":"error");
   } catch (e) {notice("Assessment could not complete. "+e.message,"error");}
   finally {
     state.busy=false; $("assess-button").textContent="▶ Run assessment"; lockButtons();

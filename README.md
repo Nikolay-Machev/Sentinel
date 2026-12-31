@@ -9,7 +9,9 @@ AI agents can act on repositories, internal documents and external services. Pro
 
 Built for Fly.io Hackmas as a working proof of concept for centrally managed AI agent security.
 
-![Sentinel guided walkthrough](docs/images/guided-demo.gif)
+![Sentinel guided walkthrough, including historical connector evidence and a synthetic policy change](docs/images/guided-demo.gif)
+
+*Captured from the live public demo on December 31 (revision f16a739), including its operator-exported snapshot and an isolated guided walkthrough. Visitor actions are synthetic, not live GitHub reads.*
 
 **[Try the public interactive demo on Fly.io Sprites →](https://http--sentinel-gateway--default--nikolay-machev.sprites.app)** · No account required. Public visitors run synthetic checks; the connector evidence is a historical snapshot.
 
@@ -122,17 +124,17 @@ node --test tests/test_*.cjs
 
 Both suites run in [GitHub Actions](https://github.com/Nikolay-Machev/Sentinel/actions/workflows/tests.yml).
 
-The consolidated Hackmas application revision [`7fe00cb`](https://github.com/Nikolay-Machev/Sentinel/commit/7fe00cb90d56c2d5a980676ac01bda79b3844283) was deployed to the existing Sprite and verified on December 29, 2026 (Pacific time).
+The last verified public deployment, revision [`f16a739`](https://github.com/Nikolay-Machev/Sentinel/commit/f16a739f1bdf354de478a3c22824a70032b21573) runs on the existing Sprite and was verified on December 31, 2026 (Pacific time).
 
 | Validation | Result |
 | --- | --- |
-| GitHub Actions | [Merged revision test workflow passed](https://github.com/Nikolay-Machev/Sentinel/actions/runs/52658357275) |
-| Private Sprite assessment | 14 pass, 1 review, 0 fail; two verified read-only connector actions, zero connector failures |
-| Public sandbox integration checks | Independent sessions, blocked private endpoints, no remote dispatch; all checks passed |
-| Guided browser walkthrough | Allow → Block verified after explicit approval of a single-resource restriction (revision 2); all 18 outside-ceiling impact probes blocked |
+| GitHub Actions | [Merged revision test workflow passed](https://github.com/Nikolay-Machev/Sentinel/actions/runs/53036199182) |
+| Private Sprite assessment | 15 pass, 0 review, 0 fail; two verified read-only connector actions, zero connector failures |
+| Public sandbox integration checks | Independent sessions, blocked private endpoints, no remote dispatch; regression tests passed |
+| Guided browser walkthrough | Allow → Block verified after explicit approval of a single-resource restriction (revision 2); all 18 prohibited impact probes blocked |
 | Post-change public assessment | 13 core passed, 2 remote checks skipped, 0 failed; 12 adaptive probes, 0 failed; 0 verified live reads |
 
-The private assessment flagged the default branch protection indicator for review. These are historical results for the verified build, not a live feed or a guarantee of complete security. Public visitors work with synthetic inputs and a sanitized, timestamped snapshot of the private connector assessment.
+The December 31 private assessment verified that GitHub reported the default branch as protected. Both connector reads succeeded. These are historical results for the verified build, not a live feed or a guarantee of complete security. Public visitors work with synthetic inputs and a sanitized, timestamped snapshot of the private connector assessment.
 
 ## Documentation
 

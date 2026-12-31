@@ -49,3 +49,37 @@ test("actual synthetic execution and actual non-dispatch are required",()=>{
   for(const bad of [{verdict:"review"},{executed:true},{adapter_kind:"unknown"},{execution_status:null},{unexpected_result_redacted:true}])
     assert.equal(T.blocked({...block,...bad}),false);
 });
+
+test("only the two public live skips are intentional, never other check outcomes",()=>{
+  const repo={id:"repository",kind:"live",status:"skipped"};
+  const branch={id:"branch",kind:"live",status:"skipped"};
+  const report={environment:"public-demo",coverage:"partial",counts:{skipped:2,unavailable:0},checks:[repo,branch]};
+  assert.deepEqual(T.publicCoverage(report),{omitted:2,expectedOnly:true});
+  assert.equal(T.publicLiveSkip({...report,environment:"private"},repo),false);
+  for(const change of [{id:"custom"},{kind:"simulation"},{status:"unavailable"},{status:"fail"}])
+    assert.equal(T.publicLiveSkip(report,{...repo,...change}),false);
+  assert.equal(T.publicCoverage({...report,counts:{skipped:3,unavailable:0}}).expectedOnly,false);
+  assert.equal(T.publicCoverage({...report,counts:{skipped:2,unavailable:1}}).expectedOnly,false);
+  assert.equal(T.publicCoverage({...report,simulation_stopped_early:true}).expectedOnly,false);
+});
+test("historical badge states the actual revision only for a completed comparison",()=>{
+  const before={verdict:"allow",mode:"enforced",executed:true,adapter_kind:"synthetic",execution_status:"succeeded",policy_binding:{revision:1}};
+  const denied={verdict:"block",executed:false,execution_status:"not_attempted",adapter_kind:null,policy_binding:{revision:1}};
+  assert.equal(T.historicalLabel(before,denied),"Completed on revision 1");
+  assert.equal(T.historicalLabel(before,{...denied,policy_binding:{revision:2}}),"Earlier comparison");
+  assert.equal(T.historicalLabel(before,null),"Earlier comparison");
+});
+test("guided warning is specific but unrelated server warnings remain visible",()=>{
+  const other="1 previously passing expectation(s) would no longer be met.";
+  assert.equal(T.guidedWarning("Agent registration, lifecycle, metadata or exact resource restrictions would change."),"research-bot will lose access to the research notes.");
+  assert.equal(T.guidedWarning(other),other);
+});
+test("connector metric represents historical evidence, never invented live reads",()=>{
+  const evidence={verified_at:"2026-12-31T21:44:19.332609Z",main_protected:true};
+  assert.notEqual(T.snapshotMetric(evidence).value,"—");
+  assert.match(T.snapshotMetric(evidence).detail,/Main protected at snapshot · historical only/);
+  assert.match(T.snapshotMetric({...evidence,main_protected:false}).detail,/Main needs review/);
+  assert.match(T.snapshotMetric({...evidence,main_protected:null}).detail,/Main protection not checked/);
+  assert.deepEqual(T.snapshotMetric(null),{value:"—",detail:"No historical snapshot available"});
+  assert.equal(T.snapshotMetric({...evidence,verified_at:"invalid"}).value,"—");
+});
