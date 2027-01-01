@@ -124,17 +124,17 @@ node --test tests/test_*.cjs
 
 Both suites run in [GitHub Actions](https://github.com/Nikolay-Machev/Sentinel/actions/workflows/tests.yml).
 
-The last verified public deployment, revision [`f16a739`](https://github.com/Nikolay-Machev/Sentinel/commit/f16a739f1bdf354de478a3c22824a70032b21573) runs on the existing Sprite and was verified on December 31, 2026 (Pacific time).
+The last verified public deployment, revision [`2d2c391`](https://github.com/Nikolay-Machev/Sentinel/commit/2d2c391e2b320ab49e7481909906ef75c69d53e6), runs on the existing Sprite and was verified on December 31, 2026 (Pacific time). All three dashboard assets load with cache version `0.12.5`.
 
 | Validation | Result |
 | --- | --- |
-| GitHub Actions | [Merged revision test workflow passed](https://github.com/Nikolay-Machev/Sentinel/actions/runs/53036199182) |
-| Private Sprite assessment | 15 pass, 0 review, 0 fail; two verified read-only connector actions, zero connector failures |
+| GitHub Actions | [Merged revision test workflow passed](https://github.com/Nikolay-Machev/Sentinel/actions/runs/53046879403) |
+| Historical private Sprite assessment (`f16a739`, December 31) | 15 pass, 0 review, 0 fail; two verified read-only connector actions, zero connector failures |
 | Public sandbox integration checks | Independent sessions, blocked private endpoints, no remote dispatch; regression tests passed |
 | Guided browser walkthrough | Allow → Block verified after explicit approval of a single-resource restriction (revision 2); all 18 prohibited impact probes blocked |
 | Post-change public assessment | 13 core passed, 2 remote checks skipped, 0 failed; 12 adaptive probes, 0 failed; 0 verified live reads |
 
-The December 31 private assessment verified that GitHub reported the default branch as protected. Both connector reads succeeded. These are historical results for the verified build, not a live feed or a guarantee of complete security. Public visitors work with synthetic inputs and a sanitized, timestamped snapshot of the private connector assessment.
+The December 31 private assessment verified that GitHub reported the default branch as protected. Both connector reads succeeded. The sanitized, checksum-checked snapshot from that earlier private assessment was preserved when deploying `2d2c391`. These historical results are not a live feed or a guarantee of complete security. Public visitors work with synthetic inputs and a sanitized, timestamped snapshot of the private connector assessment.
 
 ## Documentation
 
